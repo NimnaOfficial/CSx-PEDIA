@@ -72,7 +72,7 @@ const THEME_MAP = {
     textLight: 'text-emerald-600',
     icon: 'text-[#10b981]',
     iconLight: 'text-emerald-600',
-    glow: 'drop-shadow-[0_0_20px_rgba(168,85,247,0.8)]',
+    glow: 'drop-shadow-[0_0_20px_rgba(16,185,129,0.8)]',
     beam: 'from-[#059669]/0 via-[#10b981]/30 to-[#34d399]/90',
     base: 'bg-[#34d399] shadow-[0_0_20px_rgba(52,211,153,1)]',
     ring: 'border-[#10b981] shadow-[0_0_15px_rgba(16,185,129,0.5)]',

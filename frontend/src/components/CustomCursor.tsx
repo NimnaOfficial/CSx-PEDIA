@@ -40,6 +40,7 @@ export default function CustomCursor() {
   // Interactive States
   const [isHovering, setIsHovering] = useState(false);
   const [isClicking, setIsClicking] = useState(false);
+  const [isVisible, setIsVisible] = useState(false);
   const [scrollDelta, setScrollDelta] = useState(0);
 
   useEffect(() => {
@@ -50,16 +51,19 @@ export default function CustomCursor() {
     const handleMouseMove = (e: MouseEvent) => {
       cursorX.set(e.clientX);
       cursorY.set(e.clientY);
+      setIsVisible(prev => (prev ? prev : true));
       
       const now = performance.now();
       if (now - lastHoverCheck > 50) {
         lastHoverCheck = now;
         const target = e.target as HTMLElement;
-        const isInteractive = !!target?.closest?.('a, button, input, textarea, select, [role="button"], .cursor-pointer');
+        const isInteractive = !!target?.closest?.('a, button, input, textarea, select, [role="button"], [role="link"], .cursor-pointer');
         setIsHovering(prev => prev === isInteractive ? prev : isInteractive);
       }
     };
 
+    const handleMouseLeave = () => setIsVisible(false);
+    const handleMouseEnter = () => setIsVisible(true);
     const handleMouseDown = () => setIsClicking(true);
     const handleMouseUp = () => setIsClicking(false);
 
@@ -71,12 +75,16 @@ export default function CustomCursor() {
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    document.addEventListener('mouseleave', handleMouseLeave);
+    document.addEventListener('mouseenter', handleMouseEnter);
     window.addEventListener('mousedown', handleMouseDown);
     window.addEventListener('mouseup', handleMouseUp);
     window.addEventListener('wheel', handleWheel, { passive: true });
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
+      document.removeEventListener('mouseleave', handleMouseLeave);
+      document.removeEventListener('mouseenter', handleMouseEnter);
       window.removeEventListener('mousedown', handleMouseDown);
       window.removeEventListener('mouseup', handleMouseUp);
       window.removeEventListener('wheel', handleWheel);
@@ -90,12 +98,12 @@ export default function CustomCursor() {
   return (
     <>
       {/* THE MICRO-CORE: Absolute Precision Click Hotspot */}
-      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99999]" style={{ x: pointerX, y: pointerY, translateX: "-50%", translateY: "-50%" }}>
-        <div className={`w-1.5 h-1.5 rounded-full transition-all duration-100 ${isClicking ? 'scale-150' : 'scale-100'}`} style={{ backgroundColor: activeColor, boxShadow: `0 0 15px ${activeColor}, 0 0 5px #fff` }} />
+      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99999]" animate={{ opacity: isVisible ? 1 : 0 }} transition={{ duration: 0.15 }} style={{ x: pointerX, y: pointerY, translateX: "-50%", translateY: "-50%" }}>
+        <div className={`w-1.5 h-1.5 rounded-full transition-transform duration-100 ${isClicking ? 'scale-150' : 'scale-100'}`} style={{ backgroundColor: activeColor, boxShadow: `0 0 15px ${activeColor}, 0 0 5px #fff` }} />
       </motion.div>
 
       {/* THE 3D CYBERNETIC MECH HAND */}
-      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99998] drop-shadow-2xl" style={{ x: smoothX, y: smoothY, rotateX: bankX, rotateY: bankY, translateX: "-4px", translateY: "-2px" }}>
+      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99998] drop-shadow-2xl" animate={{ opacity: isVisible ? 1 : 0 }} transition={{ duration: 0.18 }} style={{ x: smoothX, y: smoothY, rotateX: bankX, rotateY: bankY, translateX: "-4px", translateY: "-2px" }}>
         <motion.div animate={{ scale: isClicking ? 0.9 : (isHovering ? 1.05 : 1), rotateZ: isHovering ? -15 : 0, y: isHovering ? 0 : [0, 2, 0] }} transition={{ scale: { type: "spring", stiffness: 500, damping: 25 }, rotateZ: { type: "spring", stiffness: 400, damping: 30 }, y: { repeat: Infinity, duration: 3, ease: "easeInOut" } }}>
           <svg width="45" height="60" viewBox="0 0 45 60" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ filter: isLightMode ? `drop-shadow(0 6px 10px rgba(0,0,0,0.2))` : `drop-shadow(0 8px 12px rgba(0,0,0,0.8))` }}>
             <defs>

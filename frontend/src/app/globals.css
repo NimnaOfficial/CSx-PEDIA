@@ -5,11 +5,57 @@
 :root {
   --background: #020617;
   --foreground: #e2e8f0;
+  /* Emil Kowalski / UI-Skills Precision Motion Curves */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: 150ms;
+  --duration-ui: 220ms;
+}
+
+html {
+  scrollbar-gutter: stable;
 }
 
 html.light, body.light {
   --background: #f8fafc;
   --foreground: #0f172a;
+}
+
+/* Tactile Press & Keyboard Accessibility Stability (fixing-accessibility & emil-design-eng) */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid #00f0ff;
+  outline-offset: 2px;
+}
+
+html.light button:focus-visible,
+html.light a:focus-visible,
+html.light input:focus-visible,
+html.light select:focus-visible,
+html.light textarea:focus-visible,
+html.light [role="button"]:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Numeric Stability — prevents horizontal layout shift when live clocks & metrics update */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Respect OS Reduced Motion Preference without altering default experience */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 ::selection {

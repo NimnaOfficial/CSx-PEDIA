@@ -73,6 +73,7 @@ const schema = buildSchema(`
     heroImg: String
     advancedData: String
     published: Boolean!
+    publishedAt: String!
     createdAt: String!
   }
 
@@ -152,7 +153,7 @@ const rootResolvers = {
         where: { published: true },
         include: { Category: true },
         orderBy: args.sortBy === 'oldest' ? { createdAt: 'asc' } : { createdAt: 'desc' },
-        take: args.limit || 50,
+        take: args.limit || 100,
       });
 
       let results = posts.map(p => ({
@@ -251,6 +252,7 @@ const rootResolvers = {
         heroImg: r.heroImg,
         advancedData: r.advancedData,
         published: r.published,
+        publishedAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
         createdAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
       }));
     } catch {
@@ -272,6 +274,7 @@ const rootResolvers = {
         heroImg: r.heroImg,
         advancedData: r.advancedData,
         published: r.published,
+        publishedAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
         createdAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
       };
     } catch {

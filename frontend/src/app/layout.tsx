@@ -14,8 +14,37 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 const firaCode = Fira_Code({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  title: "CSx | Matrix Architecture",
-  description: "Central System Matrix and Deployment Vault",
+  metadataBase: new URL("https://csx-pedia.vercel.app"),
+  title: {
+    default: "CSx-PEDIA | Cyber Warfare Matrix & Research Architecture",
+    template: "%s | CSx-PEDIA",
+  },
+  description:
+    "Enterprise cybersecurity research archive, systems engineering portfolio, and quad-protocol architecture vault by K.G.L. Sandanimne.",
+  keywords: [
+    "CSx-PEDIA",
+    "Cybersecurity Research",
+    "HyperII",
+    "AgentGate",
+    "NetC Compiler",
+    "Lumina Wayland",
+    "AquaIntel IoT",
+    "Systems Engineering",
+  ],
+  openGraph: {
+    title: "CSx-PEDIA | Cyber Warfare Matrix & Research Architecture",
+    description:
+      "37 deep technical research papers and 22 full-stack systems across post-quantum protocols, compilers, AI security, Wayland display engineering, and IoT SCADA.",
+    url: "https://csx-pedia.vercel.app",
+    siteName: "CSx-PEDIA",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CSx-PEDIA | Cyber Warfare Matrix & Research Architecture",
+    description:
+      "Cybersecurity intelligence platform, 3D WebGL research vault, and systems architecture showcase.",
+  },
 };
 
 export default function RootLayout({

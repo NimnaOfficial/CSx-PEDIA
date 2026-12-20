@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { 
   Search, BrainCircuit, Shield, Database, ArrowRight, 
   SlidersHorizontal, Library, User, LayoutTemplate, LogOut, Settings, Hexagon, ArrowUpRight, Clock, FileText,
-  ArrowUpDown, X, Code2
+  ArrowUpDown, X, Code2, Cpu, Monitor
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
@@ -29,9 +29,11 @@ const FILTERS = [
   { id: "all", label: "All Resources", icon: Library },
   { id: "ai", label: "AI Research", icon: BrainCircuit },
   { id: "sec", label: "Security Logs", icon: Shield },
-  { id: "db", label: "Databases & Data", icon: Database },
+  { id: "sys", label: "Systems & Compilers", icon: Cpu },
+  { id: "wayland", label: "Linux & Wayland", icon: Monitor },
+  { id: "db", label: "IoT & Data", icon: Database },
+  { id: "math", label: "Math & Stats", icon: Code2 },
   { id: "docs", label: "Documentation", icon: FileText },
-  { id: "math", label: "Math Models", icon: Code2 },
 ];
 
 const spatialReveal = {
@@ -111,10 +113,10 @@ function SpatialUpcomingCarousel({ isLight, topics }: { isLight: boolean, topics
             <RoundedBox args={[3.02, 4.02, 0.02]} radius={0.1} smoothness={3}>
               <meshBasicMaterial color="#00ff66" wireframe opacity={isLight ? 0.8 : 0.5} transparent />
             </RoundedBox>
-            <Text position={[0, 0.6, 0.1]} fontSize={0.25} color={isLight ? "#0f172a" : "#ffffff"} font="/fonts/Inter-Black.woff" anchorX="center" anchorY="middle" maxWidth={2.5} textAlign="center">
+            <Text position={[0, 0.6, 0.1]} fontSize={0.22} color={isLight ? "#0f172a" : "#ffffff"} anchorX="center" anchorY="middle" maxWidth={2.5} textAlign="center">
               {topic.title}
             </Text>
-            <Text position={[0, -0.4, 0.1]} fontSize={0.14} color={isLight ? "#0284c7" : "#00f0ff"} font="/fonts/Inter-Bold.woff" anchorX="center" anchorY="middle">
+            <Text position={[0, -0.45, 0.1]} fontSize={0.13} color={isLight ? "#0284c7" : "#00f0ff"} anchorX="center" anchorY="middle">
               [ {topic.tech} ]
             </Text>
           </group>
@@ -185,7 +187,7 @@ export default function MasterResearchVault() {
           const [gqlData, releasesRes] = await Promise.all([
             fetchGraphQL<{ researchArticles: any[] }>(`
               query GetResearchArticles {
-                researchArticles(limit: 50) {
+                researchArticles(limit: 100) {
                   id
                   title
                   slug
@@ -222,39 +224,73 @@ export default function MasterResearchVault() {
         const mappedRecent = publishedPosts.slice(0, 5).map((p: any) => ({
           id: p.id,
           title: p.title,
-          label: p.type || 'RESEARCH',
-          desc: stripMarkdown(p.content).substring(0, 120) + '...' // 🔥 Sanitized Preview
+          label: p.categoryName || p.Category?.name || p.type || 'RESEARCH',
+          desc: stripMarkdown(p.content).substring(0, 120) + '...'
         }));
         setRecentResearch(mappedRecent.length > 0 ? mappedRecent : []);
         if (mappedRecent.length > 0) setActiveRecent(mappedRecent[0].id);
 
-        const mappedUpcoming = draftPosts.slice(0, 4).map((r: any, i: number, arr: any[]) => ({
+        // Populate 3D Spatial Upcoming Orbit from draft posts + upcoming/R&D project releases
+        const upcomingReleases = releases.filter((r: any) => {
+          if (!r.published) return true;
+          try {
+            const adv = r.advancedData ? JSON.parse(r.advancedData) : {};
+            return Boolean(adv?.routing?.targetUpcoming);
+          } catch { return false; }
+        }).map((r: any) => ({
+          id: r.id,
+          title: r.projectName,
+          tech: `v${r.version} R&D`,
+        }));
+
+        const combinedUpcoming = [
+          ...draftPosts.map((r: any) => ({ id: r.id, title: r.title, tech: r.type || 'UPCOMING' })),
+          ...upcomingReleases,
+          ...publishedPosts.slice(0, 4).map((p: any) => ({ id: p.id, title: p.title.slice(0, 42), tech: p.categoryName || p.type || 'RESEARCH' })),
+        ].slice(0, 5);
+
+        const mappedUpcoming = combinedUpcoming.map((r: any, i: number, arr: any[]) => ({
           id: r.id,
           title: r.title,
-          tech: r.type || 'UPCOMING',
-          angle: i * ((Math.PI * 2) / arr.length)
+          tech: r.tech,
+          angle: i * ((Math.PI * 2) / Math.max(arr.length, 1))
         }));
         setUpcomingTopics(mappedUpcoming.length > 0 ? mappedUpcoming : [{ id: 'empty', title: "NO UPCOMING DATA", tech: "STANDBY", angle: 0 }]);
 
-        const mappedRadial = releases.slice(0, 5).map((m: any) => ({
-          id: `V${m.version}`,
-          letter: m.projectName.charAt(0).toUpperCase(),
-          title: m.projectName.substring(0, 20),
-          subtitle: 'UPLOADING...'
-        }));
+        const mappedRadial = releases.filter((m: any) => m.published).slice(0, 5).map((m: any) => {
+          let techTag = `v${m.version} LIVE`;
+          try {
+            const adv = m.advancedData ? JSON.parse(m.advancedData) : {};
+            if (Array.isArray(adv.techStack) && adv.techStack.length > 0) {
+              techTag = adv.techStack.slice(0, 2).join(' · ');
+            }
+          } catch {}
+          return {
+            id: `V${m.version}`,
+            rawId: m.id,
+            letter: m.projectName.charAt(0).toUpperCase(),
+            title: m.projectName.substring(0, 22),
+            subtitle: techTag
+          };
+        });
         setRadialConcepts(mappedRadial.length > 0 ? mappedRadial : [{ id: "R1", letter: "O", title: "AWAITING PROTOTYPES", subtitle: "SYSTEM IDLE" }]);
 
-        const mappedAll = publishedPosts.map((p: any) => ({
-          id: p.id,
-          title: p.title,
-          tech: p.type || p.Category?.name || 'RESEARCH',
-          categoryName: p.Category?.name || p.type || 'General',
-          categorySlug: p.Category?.slug || (p.type ? p.type.toLowerCase().replace(/[^a-z0-9]+/g, '-') : 'general'),
-          status: 'STABLE',
-          createdAt: p.createdAt ? new Date(p.createdAt).getTime() : 0,
-          createdDate: p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
-          desc: stripMarkdown(p.content || '').substring(0, 160) + '...'
-        }));
+        const mappedAll = publishedPosts.map((p: any) => {
+          const resolvedCatName = p.categoryName || p.Category?.name || p.type || 'General';
+          const resolvedCatSlug = p.categorySlug || p.Category?.slug || resolvedCatName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+          return {
+            id: p.id,
+            title: p.title,
+            tech: resolvedCatName,
+            type: p.type || 'Research',
+            categoryName: resolvedCatName,
+            categorySlug: resolvedCatSlug,
+            status: 'VERIFIED',
+            createdAt: p.createdAt ? new Date(p.createdAt).getTime() : 0,
+            createdDate: p.createdAt ? new Date(p.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '',
+            desc: stripMarkdown(p.content || '').substring(0, 160) + '...'
+          };
+        });
         setAllResources(mappedAll);
 
       } catch (error) {
@@ -273,22 +309,29 @@ export default function MasterResearchVault() {
     const slug = (item.categorySlug || '').toLowerCase();
     const name = (item.categoryName || '').toLowerCase();
     const tech = (item.tech || '').toLowerCase();
-    const all = `${slug} ${name} ${tech}`;
+    const typeStr = (item.type || '').toLowerCase();
+    const all = `${slug} ${name} ${tech} ${typeStr}`;
 
     if (filterId === 'ai') {
-      return slug === 'ai-research' || (all.includes('ai') && !slug.includes('math')) || all.includes('neural') || all.includes('nlp');
+      return slug === 'ai-research' || (all.includes('ai research') && !slug.includes('math')) || all.includes('neural') || all.includes('asr');
     }
     if (filterId === 'sec') {
-      return slug.includes('sec') || all.includes('security') || all.includes('auth') || all.includes('cipher');
+      return slug === 'security-logs' || typeStr.includes('security');
+    }
+    if (filterId === 'sys') {
+      return slug === 'systems-compilers' || all.includes('compiler') || all.includes('netc');
+    }
+    if (filterId === 'wayland') {
+      return slug === 'linux-display-engineering' || all.includes('wayland') || all.includes('lumina');
     }
     if (filterId === 'db') {
-      return slug.includes('data') || all.includes('database') || all.includes('data engineering') || all.includes('pipeline');
+      return slug === 'data-engineering' || slug === 'iot-cyber-physical' || all.includes('database') || all.includes('pipeline') || all.includes('scada') || all.includes('iot');
     }
     if (filterId === 'docs') {
-      return slug.includes('doc') || all.includes('documentation') || all.includes('standard');
+      return slug === 'documentation' || typeStr.includes('documentation');
     }
     if (filterId === 'math') {
-      return slug.includes('math') || all.includes('mathematical') || all.includes('symbolic');
+      return slug === 'mathematical-modeling' || all.includes('mathematical') || all.includes('spss') || all.includes('symbolic');
     }
     return false;
   };
@@ -299,6 +342,8 @@ export default function MasterResearchVault() {
       all: allResources.length,
       ai: 0,
       sec: 0,
+      sys: 0,
+      wayland: 0,
       db: 0,
       docs: 0,
       math: 0,
@@ -306,6 +351,8 @@ export default function MasterResearchVault() {
     for (const item of allResources) {
       if (isMatchCategory(item, 'ai')) counts.ai++;
       if (isMatchCategory(item, 'sec')) counts.sec++;
+      if (isMatchCategory(item, 'sys')) counts.sys++;
+      if (isMatchCategory(item, 'wayland')) counts.wayland++;
       if (isMatchCategory(item, 'db')) counts.db++;
       if (isMatchCategory(item, 'docs')) counts.docs++;
       if (isMatchCategory(item, 'math')) counts.math++;
@@ -423,7 +470,7 @@ export default function MasterResearchVault() {
         {/* User Pill & Telemetry Time */}
         <div className="relative pointer-events-auto" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
           <div className={`flex items-center space-x-4 px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassBg}`}>
-            <span className="text-[#00ff66] font-mono text-xs tracking-widest hidden sm:block">
+            <span className="text-[#00ff66] font-mono tabular-nums text-xs tracking-widest hidden sm:block">
               {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
             </span>
             <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`}></div>
@@ -486,7 +533,7 @@ export default function MasterResearchVault() {
                   className={`bg-transparent border-none font-mono text-sm py-4 pr-12 w-full focus:outline-none ${textPrimary} placeholder-slate-400`}
                 />
                 {searchQuery && (
-                  <button onClick={() => setSearchQuery('')} className="p-3 mr-2 text-slate-400 hover:text-white transition-colors cursor-pointer">
+                  <button type="button" aria-label="Clear search query" onClick={() => setSearchQuery('')} className="p-3 mr-2 text-slate-400 hover:text-white active:scale-95 transition-transform cursor-pointer">
                     <X size={16} />
                   </button>
                 )}
@@ -605,7 +652,12 @@ export default function MasterResearchVault() {
                 
                 return (
                   <motion.div
-                    key={item.id} onClick={() => setActiveRadial(i)} onMouseEnter={() => setActiveRadial(i)}
+                    key={item.id}
+                    onClick={() => {
+                      if (isActive && item.rawId) router.push(`/projects/${item.rawId}`);
+                      else setActiveRadial(i);
+                    }}
+                    onMouseEnter={() => setActiveRadial(i)}
                     animate={{ rotateZ: rotation, y: isActive ? -30 : 0, scale: isActive ? 1.05 : 0.9, zIndex: 50 - Math.abs(i - activeRadial) * 10 }}
                     transition={{ type: "spring", stiffness: 250, damping: 25, mass: 0.8 }}
                     className="absolute top-12 cursor-pointer origin-[center_600px]" 
@@ -634,7 +686,7 @@ export default function MasterResearchVault() {
               <div className="flex items-center space-x-3">
                 <Database className="text-[#00ff66]" size={26} />
                 <h2 className={`text-3xl font-black uppercase tracking-widest ${textPrimary}`}>Research Directory</h2>
-                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-[#00ff66]/10 text-[#00ff66] border border-[#00ff66]/30">
+                <span className="px-3 py-1 rounded-full text-xs font-mono tabular-nums font-bold bg-[#00ff66]/10 text-[#00ff66] border border-[#00ff66]/30">
                   {filteredResources.length} {filteredResources.length === 1 ? 'Item' : 'Items'}
                 </span>
               </div>
@@ -645,6 +697,7 @@ export default function MasterResearchVault() {
                   <ArrowUpDown size={14} className="text-[#00ff66]" />
                   <span className={textSecondary}>Sort:</span>
                   <select
+                    aria-label="Sort research articles"
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as any)}
                     className={`bg-transparent focus:outline-none cursor-pointer font-bold uppercase ${textPrimary}`}
@@ -692,7 +745,7 @@ export default function MasterResearchVault() {
                     <span className="relative z-10 flex items-center space-x-2">
                       <filter.icon size={15} className={`shrink-0 ${isActive ? 'text-black' : (isLightMode ? 'text-slate-500 group-hover:text-cyan-600' : 'text-cyan-400 group-hover:text-emerald-400')}`} />
                       <span>{filter.label}</span>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono ${
+                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-mono tabular-nums ${
                         isActive
                           ? 'bg-black/20 text-black font-black'
                           : (isLightMode ? 'bg-slate-200 text-slate-700' : 'bg-slate-800 text-slate-300')

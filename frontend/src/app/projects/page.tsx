@@ -10,7 +10,7 @@ import {
   User, Settings, Star, LogOut, GitCommit, 
   Terminal, ShieldAlert, Zap, Cpu, Layers, ArchiveRestore,
   Plus, Minus, ChevronDown, Rocket, Code2, Database, Box, PlayCircle, FolderOpen,
-  X, Video, Image as ImageIcon
+  X, Video, Image as ImageIcon, ExternalLink
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
@@ -134,6 +134,7 @@ export default function ProjectMatrix() {
                 heroImg
                 advancedData
                 published
+                publishedAt
                 createdAt
               }
               showcases {
@@ -309,13 +310,25 @@ export default function ProjectMatrix() {
     });
   };
 
-  // 🔥 FILTER LOGIC FOR MARQUEE
+  // Escape key dismissal for Showcase Modal (fixing-accessibility)
+  useEffect(() => {
+    if (!activeVideoNode) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setActiveVideoNode(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [activeVideoNode]);
+
+  // 🔥 FILTER LOGIC FOR MARQUEE (Full Multi-Domain Taxonomy)
   const filteredAllProjects = allProjects.filter(proj => {
     if (filterType === 'All Systems') return true;
-    const searchStr = `${proj.title} ${proj.type}`.toLowerCase();
-    if (filterType === 'Frontend') return searchStr.match(/frontend|ui|web|app|react|next/i);
-    if (filterType === 'Backend') return searchStr.match(/backend|server|api|database|sql|php|node/i);
-    if (filterType === 'AI Models') return searchStr.match(/ai|model|llm|neural|gemini|vision/i);
+    const stack = Array.isArray(proj.adv?.techStack) ? proj.adv.techStack.join(' ') : '';
+    const summary = proj.adv?.executiveSummary || '';
+    const searchStr = `${proj.title} ${proj.type} ${stack} ${summary}`.toLowerCase();
+    if (filterType === 'AI & Models') return /ai|model|llm|neural|gemini|vision|onnx|whisper|pytorch|siren|agentgate|tobit/.test(searchStr);
+    if (filterType === 'Security & Protocols') return /zero-trust|jwks|oidc|post-quantum|hyperii|protocol|ebpf|xdp|landlock|defcon|security|kernel/.test(searchStr);
+    if (filterType === 'Systems & IoT') return /c\+\+|c11|rust|esp32|freertos|scada|iot|robotic|kotlin|android|wayland|compiler|kernel/.test(searchStr);
+    if (filterType === 'Backend & Cloud') return /spring|node|express|php|mysql|oracle|mongodb|turso|cloudflare|docker|rabbitmq|redis|erp|backend|api/.test(searchStr);
+    if (filterType === 'Frontend & 3D') return /next\.js|react|three\.js|webgl|glsl|tailwind|html5|gsap|portfolio|compose|studio/.test(searchStr);
     return true; 
   });
 
@@ -595,8 +608,8 @@ export default function ProjectMatrix() {
               <AnimatePresence>
                 {isFilterOpen && (
                   <motion.div initial={{ opacity: 0, y: -10, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -10, scale: 0.95 }} className="absolute top-full right-0 mt-2 w-48 bg-[#050b14] border border-white/20 rounded-xl shadow-2xl overflow-hidden z-50">
-                    {['All Systems', 'Frontend', 'Backend', 'AI Models'].map(type => (
-                      <button key={type} aria-label={`Filter by ${type}`} onClick={() => { setFilterType(type); setIsFilterOpen(false); }} className="w-full text-left px-5 py-3 text-xs font-bold uppercase tracking-widest text-white hover:bg-orange-500 hover:text-black transition-colors">
+                    {['All Systems', 'AI & Models', 'Security & Protocols', 'Systems & IoT', 'Backend & Cloud', 'Frontend & 3D'].map(type => (
+                      <button key={type} aria-label={`Filter by ${type}`} onClick={() => { setFilterType(type); setIsFilterOpen(false); }} className="w-full text-left px-5 py-3 text-xs font-bold uppercase tracking-widest text-white hover:bg-orange-500 hover:text-black active:scale-[0.98] transition-colors">
                         {type}
                       </button>
                     ))}
@@ -697,23 +710,24 @@ export default function ProjectMatrix() {
           {/* 3D Spinning Nodes */}
           <div className="relative w-full h-32 mt-20 flex justify-center [perspective:1200px]">
             <motion.div style={{ rotateY: holoRotY }} className="absolute w-[300px] h-[200px] [transform-style:preserve-3d] flex items-center justify-center">
-              {showcases.slice(0, 5).map((node: any, i: number) => {
+              {showcases.slice(0, 6).map((node: any, i: number, arr: any[]) => {
                 const isVideo = !!node.videoUrl;
+                const angleStep = 360 / Math.max(arr.length, 1);
                 return (
                   <button 
-                    key={i} aria-label={`View Video for ${node.title}`}
+                    key={node.id || i} aria-label={`Inspect showcase ${node.title}`}
                     onMouseEnter={() => setIsCarouselHovered(true)} 
                     onMouseLeave={() => setIsCarouselHovered(false)}
                     onClick={() => setActiveVideoNode(node)}
-                    className={`absolute inset-0 w-full h-full flex flex-col items-center justify-center rounded-2xl border bg-black/80 backdrop-blur-md hover:scale-110 transition-all duration-500 cursor-pointer ${
+                    className={`absolute inset-0 w-full h-full flex flex-col items-center justify-center rounded-2xl border bg-black/80 backdrop-blur-md hover:scale-110 active:scale-95 transition-all duration-500 cursor-pointer ${
                       activeVideoNode?.id === node.id ? 'opacity-0 pointer-events-none' : 'opacity-100 pointer-events-auto'
                     } ${isVideo ? 'border-orange-500/50 hover:border-orange-400 hover:bg-orange-950/80 hover:shadow-[0_0_50px_rgba(249,115,22,0.6)]' : 'border-slate-700/50 hover:border-slate-500 hover:bg-slate-900/80 hover:shadow-[0_0_50px_rgba(255,255,255,0.1)]'}`}
-                    style={{ transform: `rotateY(${i * (360 / 5)}deg) translateZ(350px)` }}
+                    style={{ transform: `rotateY(${i * angleStep}deg) translateZ(360px)` }}
                   >
                     {isVideo ? <Video size={32} className="text-orange-500 mb-4 animate-pulse" /> : <ImageIcon size={32} className="text-slate-500 mb-4" />}
-                    <span className="text-white font-black uppercase tracking-widest text-sm text-center px-4 leading-tight">{node.title.substring(0,25)}</span>
+                    <span className="text-white font-black uppercase tracking-widest text-sm text-center px-4 leading-tight">{node.title.substring(0, 28)}</span>
                     <span className={`text-[10px] font-mono mt-3 uppercase tracking-widest px-3 py-1 rounded border ${isVideo ? 'text-orange-400 bg-orange-500/10 border-orange-500/30' : 'text-slate-400 bg-slate-800 border-slate-700'}`}>
-                      {isVideo ? '[ PLAY FEED ]' : '[ NO FEED ]'}
+                      {isVideo ? '[ INSPECT FEED ]' : '[ NO FEED ]'}
                     </span>
                   </button>
                 );
@@ -808,44 +822,115 @@ export default function ProjectMatrix() {
       <AnimatePresence>
         {activeVideoNode && (
           <motion.div 
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeVideoNode.title}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
             className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 pointer-events-auto cursor-default"
-            onClick={() => setActiveVideoNode(null)} // Click outside closes modal
+            onClick={() => setActiveVideoNode(null)}
           >
             <motion.div 
-              initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 20 }}
-              transition={{ type: "spring", stiffness: 150, damping: 20 }}
-              onClick={(e) => e.stopPropagation()} // Prevent clicking modal from closing it
+              initial={{ scale: 0.95, y: 16, opacity: 0 }} animate={{ scale: 1, y: 0, opacity: 1 }} exit={{ scale: 0.96, y: 12, opacity: 0 }}
+              transition={{ type: "spring", stiffness: 260, damping: 24 }}
+              onClick={(e) => e.stopPropagation()}
               className="w-full max-w-3xl bg-[#050b14] border border-orange-500/50 rounded-[2.5rem] p-6 md:p-8 shadow-[0_0_80px_rgba(249,115,22,0.2)] flex flex-col relative"
             >
               <div className="flex justify-between items-center mb-6">
                 <div className="flex items-center space-x-4">
                   <div className="w-10 h-10 bg-orange-500 rounded-full flex items-center justify-center animate-pulse shrink-0"><PlayCircle size={20} className="text-black" /></div>
                   <div>
-                    <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-widest break-words leading-tight">{activeVideoNode.title}</h3>
-                    <p className="text-[10px] md:text-xs text-orange-500 font-mono tracking-widest uppercase mt-1">Live Database Feed Stream</p>
+                    <h3 className="text-xl md:text-2xl font-black text-white uppercase tracking-widest break-words leading-tight text-balance">{activeVideoNode.title}</h3>
+                    <p className="text-[10px] md:text-xs text-orange-500 font-mono tracking-widest uppercase mt-1">Live Database Showcase Node</p>
                   </div>
                 </div>
-                <button onClick={() => setActiveVideoNode(null)} title="Close video modal" className="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center text-slate-400 hover:text-white hover:bg-red-500 hover:border-red-500 transition-all shrink-0">
+                <button type="button" aria-label="Close showcase modal" onClick={() => setActiveVideoNode(null)} title="Close showcase modal (Esc)" className="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center text-slate-400 hover:text-white hover:bg-red-500 hover:border-red-500 active:scale-95 transition-all shrink-0">
                   <X size={18} />
                 </button>
               </div>
               
               <div className="w-full aspect-video bg-black rounded-2xl overflow-hidden border border-white/10 relative flex items-center justify-center">
-                {activeVideoNode.videoUrl ? (
-                   activeVideoNode.videoUrl.includes('youtube') || activeVideoNode.videoUrl.includes('vimeo') ? (
-                      <iframe className="w-full h-full" src={activeVideoNode.videoUrl} title="Cloud Video Feed" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
-                   ) : (
-                      <video className="w-full h-full object-cover" src={activeVideoNode.videoUrl} controls autoPlay muted loop />
-                   )
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-center p-6">
-                    <ShieldAlert size={48} className="text-slate-700 mb-4" />
-                    <h4 className="text-lg font-black text-slate-400 uppercase tracking-widest mb-2">Video Feed Encrypted</h4>
-                    <p className="text-xs text-slate-600 font-mono max-w-sm">No cloud video URL has been provided by the admin for this matrix node.</p>
-                  </div>
-                )}
+                {(() => {
+                  const url: string = activeVideoNode.videoUrl || '';
+                  if (!url) {
+                    return (
+                      <div className="flex flex-col items-center justify-center text-center p-6">
+                        <ShieldAlert size={48} className="text-slate-700 mb-4" />
+                        <h4 className="text-lg font-black text-slate-400 uppercase tracking-widest mb-2">Showcase Feed Encrypted</h4>
+                        <p className="text-xs text-slate-600 font-mono max-w-sm">No media URL has been configured for this matrix node.</p>
+                      </div>
+                    );
+                  }
+                  const isEmbedVideo = url.includes('youtube.com/embed') || url.includes('player.vimeo.com') || url.includes('vimeo.com');
+                  const streamableMatch = url.match(/streamable\.com\/(?:e\/)?([a-zA-Z0-9]+)/);
+                  const isDirectVideo = /\.(mp4|webm|ogg)(\?|$)/i.test(url);
+
+                  if (streamableMatch) {
+                    return (
+                      <iframe
+                        className="w-full h-full"
+                        src={`https://streamable.com/e/${streamableMatch[1]}?autoplay=1`}
+                        title={activeVideoNode.title}
+                        frameBorder="0"
+                        allow="autoplay; fullscreen"
+                        allowFullScreen
+                      />
+                    );
+                  }
+                  if (isEmbedVideo) {
+                    return (
+                      <iframe
+                        className="w-full h-full"
+                        src={url}
+                        title={activeVideoNode.title}
+                        frameBorder="0"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    );
+                  }
+                  if (isDirectVideo) {
+                    return <video className="w-full h-full object-cover" src={url} controls autoPlay muted loop playsInline />;
+                  }
+                  // Live interactive web portal / documentation / repository showcase card
+                  return (
+                    <div className="relative w-full h-full flex flex-col justify-end p-6 md:p-8 overflow-hidden group">
+                      {activeVideoNode.thumbnailUrl && (
+                        <img
+                          src={activeVideoNode.thumbnailUrl}
+                          alt={activeVideoNode.title}
+                          className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-105 transition-transform duration-700"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#050b14] via-[#050b14]/70 to-transparent" />
+                      <div className="relative z-10 flex flex-col md:flex-row md:items-end justify-between gap-4">
+                        <div className="max-w-lg">
+                          <span className="inline-block px-2.5 py-1 mb-3 text-[10px] font-mono font-bold uppercase tracking-widest rounded bg-orange-500/20 text-orange-400 border border-orange-500/40">
+                            Interactive Live Deployment
+                          </span>
+                          <p className="text-sm text-slate-200 leading-relaxed text-pretty">
+                            {activeVideoNode.description || 'Explore the live architecture specification, interactive HUD, and verified production release.'}
+                          </p>
+                        </div>
+                        <a
+                          href={url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-black font-black text-xs uppercase tracking-widest active:scale-[0.97] transition-all shrink-0 shadow-[0_0_30px_rgba(249,115,22,0.4)]"
+                        >
+                          <span>Launch Portal</span>
+                          <ExternalLink size={14} />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
+              {activeVideoNode.description && (
+                <p className="mt-4 text-xs text-slate-400 leading-relaxed font-mono text-pretty">
+                  {activeVideoNode.description}
+                </p>
+              )}
             </motion.div>
           </motion.div>
         )}
