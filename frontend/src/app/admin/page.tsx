@@ -109,7 +109,10 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     fetchMatrixData(); // Initial Fetch
-    const pollInterval = setInterval(fetchMatrixData, 4000); // Polling every 4 seconds
+    const pollInterval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchMatrixData();
+    }, 8000); // Balanced 8s telemetry polling (paused in background tabs)
 
     // Visual Countdown
     const timer = setInterval(() => {
@@ -566,7 +569,7 @@ export default function AdminDashboard() {
                      </linearGradient>
                    </defs>
                    <path d={createGraphPath(hardwareHistory.map(h => h.cpu), 100)} fill="url(#redGradient)" stroke="none" />
-                   <path d={createGraphPath(hardwareHistory.map(h => h.cpu), 100).replace(/M 0,100 L | L 100,100/g, '')} fill="none" stroke="#ef4444" strokeWidth="2" strokeLinejoin="round" />
+                   <path d={`M ${createGraphPath(hardwareHistory.map(h => h.cpu), 100).replace(/^M 0,100 L | L 100,100 Z?$/g, '')}`} fill="none" stroke="#ef4444" strokeWidth="2" strokeLinejoin="round" />
                  </svg>
               </div>
             </div>
@@ -586,7 +589,7 @@ export default function AdminDashboard() {
                      </linearGradient>
                    </defs>
                    <path d={createGraphPath(hardwareHistory.map(h => h.ram), 100)} fill="url(#blueGradient)" stroke="none" />
-                   <path d={createGraphPath(hardwareHistory.map(h => h.ram), 100).replace(/M 0,100 L | L 100,100/g, '')} fill="none" stroke="#3b82f6" strokeWidth="2" strokeLinejoin="round" />
+                   <path d={`M ${createGraphPath(hardwareHistory.map(h => h.ram), 100).replace(/^M 0,100 L | L 100,100 Z?$/g, '')}`} fill="none" stroke="#3b82f6" strokeWidth="2" strokeLinejoin="round" />
                  </svg>
               </div>
             </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
@@ -137,7 +137,7 @@ export default function ProjectMatrix() {
       }
 
       try {
-        const authRes = await fetch(`${API_URL}/api/auth/me`, {
+        const authRes = await fetchWithRetry(`${API_URL}/api/auth/me`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (!authRes.ok) {

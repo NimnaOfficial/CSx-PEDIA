@@ -325,12 +325,22 @@ export const clearIncidentLogs = catchAsync(async (req: Request, res: Response) 
 // REAL-TIME SERVER-SENT EVENTS (SSE) STREAM
 // ==========================================
 export const streamSecurityEvents = (req: Request, res: Response) => {
-  res.writeHead(200, {
+  const origin = req.headers.origin;
+  const headers: Record<string, string> = {
     'Content-Type': 'text/event-stream',
     'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
-    'Access-Control-Allow-Origin': '*',
-  });
+    'X-Accel-Buffering': 'no',
+  };
+  if (origin) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Credentials'] = 'true';
+    headers['Vary'] = 'Origin';
+  }
+  res.writeHead(200, headers);
+  if (typeof (res as any).flushHeaders === 'function') {
+    (res as any).flushHeaders();
+  }
 
   // Initial event stream handshake
   const snapshot = {
@@ -342,7 +352,9 @@ export const streamSecurityEvents = (req: Request, res: Response) => {
 
   const onUpdate = (payload: any) => {
     try {
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      }
     } catch {
       // Stream closed
     }
@@ -352,14 +364,21 @@ export const streamSecurityEvents = (req: Request, res: Response) => {
 
   const heartbeat = setInterval(() => {
     try {
-      res.write(`: heartbeat\n\n`);
+      if (!res.writableEnded) {
+        res.write(`: heartbeat\n\n`);
+      } else {
+        clearInterval(heartbeat);
+      }
     } catch {
       clearInterval(heartbeat);
     }
   }, 20000);
 
-  req.on('close', () => {
+  const cleanup = () => {
     clearInterval(heartbeat);
     securityManager.unsubscribe(onUpdate);
-  });
+  };
+
+  req.on('close', cleanup);
+  res.on('error', cleanup);
 };

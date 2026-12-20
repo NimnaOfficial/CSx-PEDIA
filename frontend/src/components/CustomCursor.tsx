@@ -125,7 +125,7 @@ export default function CustomCursor() {
             </defs>
             {/* Wrist & Palm */}
             <rect x="16" y="46" width="12" height="10" fill="url(#armor-light)" clipPath="polygon(10% 0, 90% 0, 100% 100%, 0 100%)" />
-            <motion.path d="M10 26 L22 20 L32 26 L36 46 L22 52 L8 46 Z" fill="url(#armor-dark)" stroke={activeColor} strokeWidth="1" strokeOpacity="0.6" animate={{ d: isClicking ? "M12 28 L22 24 L30 28 L34 44 L22 48 L10 44 Z" : "M10 26 L22 20 L32 26 L36 46 L22 52 L8 46 Z" }} transition={{ type: "spring", stiffness: 600, damping: 25 }} />
+            <motion.path d="M10 26 L22 20 L32 26 L36 46 L22 52 L8 46 Z" fill="url(#armor-dark)" stroke={activeColor} strokeWidth="1" strokeOpacity="0.6" initial={{ d: "M10 26 L22 20 L32 26 L36 46 L22 52 L8 46 Z" }} animate={{ d: isClicking ? "M12 28 L22 24 L30 28 L34 44 L22 48 L10 44 Z" : "M10 26 L22 20 L32 26 L36 46 L22 52 L8 46 Z" }} transition={{ type: "spring", stiffness: 600, damping: 25 }} />
             <circle cx="22" cy="36" r="6" fill="url(#energy-core)" />
             <motion.path d="M22 32 L25 38 L19 38 Z" fill="#fff" animate={{ opacity: isClicking ? 1 : 0.3 }} />
             {/* Index Finger */}

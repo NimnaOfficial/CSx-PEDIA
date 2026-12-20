@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL, submitFeedbackViaGrpc } from '@/lib/protocols';
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
@@ -182,7 +182,7 @@ export default function MasterFeedbackVault() {
       }
 
       try {
-        const userRes = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const userRes = await fetchWithRetry(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
         if (!userRes.ok) {
           router.replace('/auth?redirect=/feedback&reason=auth_required');
           return;

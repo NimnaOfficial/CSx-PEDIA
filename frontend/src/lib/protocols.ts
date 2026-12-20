@@ -1,4 +1,4 @@
-import { API_URL, getToken } from './api';
+import { API_URL, fetchWithRetry, getToken } from './api';
 
 // ==========================================
 // 🛡️ API CLOAKING & SHIELD SECURITY ENGINE
@@ -80,11 +80,11 @@ async function fetchGraphQLDirect<T = any>(query: string, variables?: Record<str
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_URL}/api/graphql`, {
+  const res = await fetchWithRetry(`${API_URL}/api/graphql`, {
     method: 'POST',
     headers,
     body: JSON.stringify({ query, variables }),
-  });
+  }, { retries: 2, timeoutMs: 22000 });
 
   const json = await res.json();
   if (json.errors && json.errors.length > 0) {
@@ -110,11 +110,11 @@ export async function callGrpc<T = any>(
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
   const start = performance.now();
-  const res = await fetch(`${API_URL}/api/grpc/${service}/${method}`, {
+  const res = await fetchWithRetry(`${API_URL}/api/grpc/${service}/${method}`, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
-  });
+  }, { retries: 2, timeoutMs: 20000 });
 
   const latencyMs = Math.round(performance.now() - start);
   const grpcStatus = res.headers.get('grpc-status') || '0';
@@ -150,14 +150,14 @@ export async function submitFeedbackViaGrpc(feedback: {
     console.warn('[gRPC Feedback] Primary RPC failed, falling back to REST:', err);
     // Automatic transparent fallback to REST
     const token = typeof window !== 'undefined' ? getToken() : null;
-    const res = await fetch(`${API_URL}/api/feedback/submit`, {
+    const res = await fetchWithRetry(`${API_URL}/api/feedback/submit`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(feedback),
-    });
+    }, { retries: 2, timeoutMs: 20000 });
     const json = await res.json();
     return {
       success: res.ok,
@@ -184,14 +184,14 @@ export async function sendContactMessage(payload: {
   } catch (err) {
     console.warn('[gRPC Contact] Primary RPC failed, falling back to REST /api/contact/send:', err);
     const token = typeof window !== 'undefined' ? getToken() : null;
-    const res = await fetch(`${API_URL}/api/contact/send`, {
+    const res = await fetchWithRetry(`${API_URL}/api/contact/send`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify(payload),
-    });
+    }, { retries: 2, timeoutMs: 20000 });
     const json = await res.json();
     if (!res.ok) throw new Error(json.message || 'Failed to dispatch transmission.');
     return {
@@ -229,11 +229,11 @@ export async function callSoap(
   };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_URL}/api/soap/security`, {
+  const res = await fetchWithRetry(`${API_URL}/api/soap/security`, {
     method: 'POST',
     headers,
     body: envelope,
-  });
+  }, { retries: 2, timeoutMs: 20000 });
 
   const latencyMs = Math.round(performance.now() - start);
   const rawXml = await res.text();
@@ -282,32 +282,83 @@ export async function verifyTokenViaSoap(token: string): Promise<{ success: bool
 }
 
 // ==========================================
-// 4. REAL-TIME SERVER-SENT EVENTS (SSE) STREAM
+// 4. REAL-TIME SERVER-SENT EVENTS (SSE) STREAM — SINGLETON MULTIPLEXER
+// Guarantees at most ONE persistent EventSource per browser tab (prevents HTTP/1.1 6-socket
+// browser connection-pool starvation across LockdownGuardian + AdminLayout + AdminSecurity).
+// Automatically suspends when tab is backgrounded and closes cleanly on page unload.
 // ==========================================
-export function subscribeSecurityStream(onEvent: (event: any) => void): () => void {
-  if (typeof window === 'undefined') return () => {};
+type SecurityEventListener = (event: any) => void;
+const sseListeners = new Set<SecurityEventListener>();
+let sharedEventSource: EventSource | null = null;
+let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let sseLifecycleWired = false;
+
+function closeSharedEventSource() {
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  if (sharedEventSource) {
+    try {
+      sharedEventSource.close();
+    } catch {}
+    sharedEventSource = null;
+  }
+}
+
+function openSharedEventSource() {
+  if (typeof window === 'undefined' || sharedEventSource || sseListeners.size === 0) return;
+  if (typeof document !== 'undefined' && document.hidden) return;
 
   try {
     const source = new EventSource(`${API_URL}/api/security/stream`);
+    sharedEventSource = source;
 
     source.onmessage = (e) => {
       try {
         const parsed = JSON.parse(e.data);
-        onEvent(parsed);
+        sseListeners.forEach(cb => {
+          try { cb(parsed); } catch {}
+        });
       } catch (err) {
         console.warn('[SSE] Event parse error:', err);
       }
     };
 
     source.onerror = () => {
-      // Reconnection handled automatically by browser EventSource
-    };
-
-    return () => {
-      source.close();
+      // Close immediately & reconnect with gentle backoff so we never hammer a sleeping server
+      closeSharedEventSource();
+      if (sseListeners.size > 0 && typeof document !== 'undefined' && !document.hidden) {
+        sseReconnectTimer = setTimeout(() => openSharedEventSource(), 8000);
+      }
     };
   } catch (err) {
     console.error('[SSE] Failed to establish EventSource connection:', err);
-    return () => {};
   }
+}
+
+export function subscribeSecurityStream(onEvent: SecurityEventListener): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  if (!sseLifecycleWired) {
+    sseLifecycleWired = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        closeSharedEventSource();
+      } else if (sseListeners.size > 0) {
+        openSharedEventSource();
+      }
+    });
+    window.addEventListener('beforeunload', closeSharedEventSource);
+  }
+
+  sseListeners.add(onEvent);
+  openSharedEventSource();
+
+  return () => {
+    sseListeners.delete(onEvent);
+    if (sseListeners.size === 0) {
+      closeSharedEventSource();
+    }
+  };
 }

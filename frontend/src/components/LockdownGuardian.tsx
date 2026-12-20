@@ -7,7 +7,7 @@ import {
   ShieldAlert, Lock, AlertTriangle, KeyRound, Terminal, 
   RefreshCw, Radio, CheckCircle2, X, ExternalLink 
 } from 'lucide-react';
-import { API_URL, getToken, persistAdminSession } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, persistAdminSession } from '@/lib/api';
 import { subscribeSecurityStream } from '@/lib/protocols';
 
 interface SecurityStatus {
@@ -52,9 +52,9 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
   const fetchSecurityStatus = useCallback(async () => {
     try {
       const token = getToken();
-      const res = await fetch(`${API_URL}/api/security/status`, {
+      const res = await fetchWithRetry(`${API_URL}/api/security/status`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      }, { retries: 1, timeoutMs: 15000 });
       if (res.ok) {
         const json = await res.json();
         setStatus(json.data);
@@ -62,7 +62,7 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
         setIsAdmin(Boolean(json.data?.isVerifiedAdmin));
       }
     } catch (e) {
-      // Network error or backend offline
+      // Network error or backend waking up from cold start
     }
   }, []);
 
@@ -70,7 +70,7 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
     checkIdentity();
     fetchSecurityStatus();
 
-    // 1. Instant Real-Time Push Stream (SSE)
+    // 1. Instant Real-Time Push Stream (Singleton SSE Multiplexer)
     const unsubscribe = subscribeSecurityStream((event) => {
       if (event && event.state) {
         const s = event.state;
@@ -87,11 +87,12 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
       }
     });
 
-    // 2. Fallback polling for maximum network redundancy
+    // 2. Fallback polling for maximum network redundancy (paused while tab is hidden)
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       checkIdentity();
       fetchSecurityStatus();
-    }, 15000);
+    }, 20000);
 
     return () => {
       unsubscribe();

@@ -114,3 +114,64 @@ export const handleSafeAdminLogout = async (onSuccess: () => void): Promise<bool
 /** Builds an Authorization header object when a token exists. */
 export const authHeaders = (token: string | null = getToken()): Record<string, string> =>
   token ? { Authorization: `Bearer ${token}` } : {};
+
+/**
+ * Resilient fetch wrapper engineered for cloud cold-starts (Render free-tier wakeups)
+ * and transient edge network drops.
+ *
+ * - Retries ONLY on network failures, timeouts, or transient 502/504/503-without-DB-hold.
+ * - Never retries genuine 4xx (400/401/403/404/409/423) responses so auth & security blocks stay instant.
+ */
+export async function fetchWithRetry(
+  input: string,
+  init: RequestInit = {},
+  options: { retries?: number; timeoutMs?: number } = {}
+): Promise<Response> {
+  const maxRetries = options.retries ?? 2;
+  const timeoutMs = options.timeoutMs ?? 20000;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    // Respect caller's abort signal if provided
+    if (init.signal) {
+      if (init.signal.aborted) {
+        clearTimeout(timer);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+
+    try {
+      const res = await fetch(input, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+
+      // Retry transient proxy/cold-start errors (502, 504, or non-JSON 503 from Render wake-up)
+      if ((res.status === 502 || res.status === 504) && attempt < maxRetries) {
+        await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+        continue;
+      }
+      if (res.status === 503 && attempt < maxRetries) {
+        const ct = res.headers.get('content-type') || '';
+        // If backend returned JSON (e.g. DB_CONNECTION_HELD), do NOT retry
+        if (!ct.includes('application/json')) {
+          await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
+          continue;
+        }
+      }
+
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      lastError = err;
+      if (init.signal?.aborted || attempt >= maxRetries) {
+        throw err;
+      }
+      await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
+    }
+  }
+
+  throw lastError;
+}

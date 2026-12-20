@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, persistAdminSession } from '@/lib/api';
+import { API_URL, fetchWithRetry, persistAdminSession } from '@/lib/api';
 import { invalidateProtocolCache } from '@/lib/protocols';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -126,7 +126,7 @@ export default function AuthGateway() {
     setAuthError('');
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/login`, {
+      const response = await fetchWithRetry(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ secretCode })
@@ -170,7 +170,7 @@ export default function AuthGateway() {
     setAuthError('');
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/login`, {
+      const response = await fetchWithRetry(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: recoveryEmail.trim(), password: recoveryBackupPass })
@@ -318,7 +318,7 @@ export default function AuthGateway() {
     }
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/register`, {
+      const response = await fetchWithRetry(`${API_URL}/api/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: regData.email, password: regData.backupPass, fullName: regData.name, age: parseInt(regData.age) || 0, phone: regData.phone, profilePic: regData.avatarPreview || undefined })

@@ -28,8 +28,8 @@ validateEnv();
 
 const app = express();
 
-// Render/Vercel sit behind a reverse proxy: trust it so req.ip is the real client IP
-app.set('trust proxy', 1);
+// Render/Vercel sit behind multi-hop reverse proxies (Cloudflare + Render LB)
+app.set('trust proxy', true);
 
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.disable('x-powered-by');
@@ -40,6 +40,7 @@ app.use('/uploads', express.static(uploadsStaticPath));
 
 // ==========================================
 // CORS: only the known frontend origins may call the API from a browser
+// Includes 24h preflight maxAge so browsers don't waste an extra OPTIONS RTT on every request
 // ==========================================
 const allowedOrigins = getAllowedOrigins();
 app.use(
@@ -54,6 +55,16 @@ app.use(
       return callback(null, false);
     },
     credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'X-Requested-With',
+      'x-shield-timestamp',
+      'x-shield-client',
+    ],
+    maxAge: 86400,
   })
 );
 

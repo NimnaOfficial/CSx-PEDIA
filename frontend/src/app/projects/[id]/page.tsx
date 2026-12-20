@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -117,7 +117,7 @@ export default function ReleaseDetailIDE() {
         return;
       }
       try {
-        const res = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const res = await fetchWithRetry(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
         if (!res.ok) {
           router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
           return;
@@ -155,7 +155,7 @@ export default function ReleaseDetailIDE() {
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
         // 1. Fetch Global Data for Sidebar (Strictly Releases)
-        const dirRes = await fetch(`${API_URL}/api/releases`, { headers }).catch(() => null);
+        const dirRes = await fetchWithRetry(`${API_URL}/api/releases`, { headers }).catch(() => null);
 
         let globalReleases: any[] = [];
         if (dirRes && dirRes.ok) {
@@ -168,7 +168,7 @@ export default function ReleaseDetailIDE() {
         const cleanId = releaseId.replace(/['"]+/g, '');
         let dbData = null;
 
-        const relSingle = await fetch(`${API_URL}/api/releases/${cleanId}`, { headers }).catch(() => null);
+        const relSingle = await fetchWithRetry(`${API_URL}/api/releases/${cleanId}`, { headers }).catch(() => null);
         if (relSingle && relSingle.status === 401) {
           router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
           return;

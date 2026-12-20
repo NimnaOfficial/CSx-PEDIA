@@ -4,7 +4,14 @@ import { securityManager } from '../config/securityState';
 import { getJwtSecret } from '../config/env';
 
 export const securityGuard = (req: Request, res: Response, next: NextFunction) => {
-  const clientIp = req.ip || req.socket.remoteAddress || '127.0.0.1';
+  // Never block or run heavy disk/IP auditing on CORS preflight OPTIONS requests
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
+
+  const forwarded = req.headers['x-forwarded-for'];
+  const firstForwarded = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : '';
+  const clientIp = firstForwarded || req.ip || req.socket.remoteAddress || '127.0.0.1';
   const userAgent = req.headers['user-agent'] || 'UNKNOWN';
   const path = req.path;
 
@@ -38,7 +45,10 @@ export const securityGuard = (req: Request, res: Response, next: NextFunction) =
   // 2. 🛡️ ABSOLUTE ADMIN REALTIME IP IMMUNITY (Never blocked for ANY reason or condition)
   const isAdminImmune = currentUserRole === 'admin' || securityManager.isImmuneAdminIp(clientIp);
   if (isAdminImmune) {
-    securityManager.grantAdminIpImmunity(clientIp, currentUserIdentifier);
+    // Only record/persist immunity when this IP is newly seen as admin (avoids redundant disk writes)
+    if (currentUserRole === 'admin' && !securityManager.isImmuneAdminIp(clientIp)) {
+      securityManager.grantAdminIpImmunity(clientIp, currentUserIdentifier);
+    }
     // Unconditional perimeter pass for Admin Node
     return next();
   }

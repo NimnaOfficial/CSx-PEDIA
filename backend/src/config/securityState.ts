@@ -77,6 +77,7 @@ class SecurityManager {
 
   private visitorIps: Map<string, VisitorIpRecord> = new Map();
   private incidentLogs: SecurityIncidentLog[] = [];
+  private saveTimers: { state?: NodeJS.Timeout; ips?: NodeJS.Timeout; logs?: NodeJS.Timeout } = {};
 
   constructor() {
     this.ensureDataDirectory();
@@ -108,12 +109,14 @@ class SecurityManager {
   }
 
   private saveState() {
-    try {
+    // Non-blocking debounced async disk write — never stalls Node.js event loop on cloud containers
+    if (this.saveTimers.state) clearTimeout(this.saveTimers.state);
+    this.saveTimers.state = setTimeout(() => {
       this.ensureDataDirectory();
-      fs.writeFileSync(STATE_FILE, JSON.stringify(this.state, null, 2), 'utf8');
-    } catch (e) {
-      console.error('[SECURITY] Failed to persist security state:', e);
-    }
+      fs.promises
+        .writeFile(STATE_FILE, JSON.stringify(this.state, null, 2), 'utf8')
+        .catch(e => console.error('[SECURITY] Failed to persist security state:', e));
+    }, 500);
   }
 
   private loadVisitorIps() {
@@ -131,13 +134,14 @@ class SecurityManager {
   }
 
   private saveVisitorIps() {
-    try {
+    if (this.saveTimers.ips) clearTimeout(this.saveTimers.ips);
+    this.saveTimers.ips = setTimeout(() => {
       this.ensureDataDirectory();
       const list = Array.from(this.visitorIps.values());
-      fs.writeFileSync(IP_FILE, JSON.stringify(list, null, 2), 'utf8');
-    } catch (e) {
-      console.error('[SECURITY] Failed to persist visitor IPs:', e);
-    }
+      fs.promises
+        .writeFile(IP_FILE, JSON.stringify(list, null, 2), 'utf8')
+        .catch(e => console.error('[SECURITY] Failed to persist visitor IPs:', e));
+    }, 1500);
   }
 
   private loadIncidentLogs() {
@@ -152,16 +156,16 @@ class SecurityManager {
   }
 
   private saveIncidentLogs() {
-    try {
-      this.ensureDataDirectory();
-      // Keep most recent 500 logs
-      if (this.incidentLogs.length > 500) {
-        this.incidentLogs = this.incidentLogs.slice(0, 500);
-      }
-      fs.writeFileSync(LOGS_FILE, JSON.stringify(this.incidentLogs, null, 2), 'utf8');
-    } catch (e) {
-      console.error('[SECURITY] Failed to persist security incidents:', e);
+    if (this.incidentLogs.length > 500) {
+      this.incidentLogs = this.incidentLogs.slice(0, 500);
     }
+    if (this.saveTimers.logs) clearTimeout(this.saveTimers.logs);
+    this.saveTimers.logs = setTimeout(() => {
+      this.ensureDataDirectory();
+      fs.promises
+        .writeFile(LOGS_FILE, JSON.stringify(this.incidentLogs, null, 2), 'utf8')
+        .catch(e => console.error('[SECURITY] Failed to persist security incidents:', e));
+    }, 1000);
   }
 
   public logIncident(severity: 'CRITICAL' | 'WARN' | 'INFO', event: string, actor: string, details?: string, ip?: string) {

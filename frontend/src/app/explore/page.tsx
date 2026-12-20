@@ -1,5 +1,5 @@
 "use client";
-import { API_URL, getToken } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
@@ -158,6 +158,8 @@ export default function ExplorePage() {
 
   const [realData, setRealData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [connectionError, setConnectionError] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const [viewerRole, setViewerRole] = useState<UserRole>('guest');
   const [selectedPreview, setSelectedPreview] = useState<any | null>(null);
 
@@ -214,12 +216,15 @@ export default function ExplorePage() {
   };
 
   // ==========================================
-  // LIVE DATA HYDRATION
+  // LIVE DATA HYDRATION (WITH CLOUD COLD-START RETRY)
   // ==========================================
   useEffect(() => {
     const fetchMatrixData = async () => {
+      setIsLoading(true);
+      setConnectionError(false);
       try {
         let combinedData: any[] = [];
+        let gotResponse = false;
 
         try {
           const gqlQuery = `
@@ -249,7 +254,8 @@ export default function ExplorePage() {
               }
             }
           `;
-          const data = await fetchGraphQL<{ researchArticles: any[]; projects: any[] }>(gqlQuery, {}, { ttlMs: 45000 });
+          const data = await fetchGraphQL<{ researchArticles: any[]; projects: any[] }>(gqlQuery, {}, { ttlMs: 45000, bypassCache: retryNonce > 0 });
+          gotResponse = true;
 
           if (data?.researchArticles) {
             const mappedPosts = data.researchArticles.filter((p: any) => p.published).map((p: any) => {
@@ -303,13 +309,14 @@ export default function ExplorePage() {
             combinedData = [...combinedData, ...mappedReleases];
           }
         } catch {
-          // REST Fallback
+          // Resilient REST Fallback
           const [postsRes, releasesRes] = await Promise.all([
-            fetch(`${API_URL}/api/posts`).catch(() => null),
-            fetch(`${API_URL}/api/releases`).catch(() => null),
+            fetchWithRetry(`${API_URL}/api/posts`).catch(() => null),
+            fetchWithRetry(`${API_URL}/api/releases`).catch(() => null),
           ]);
 
           if (postsRes && postsRes.ok) {
+            gotResponse = true;
             const postsJson = await postsRes.json();
             const mappedPosts = (postsJson.data || []).filter((p: any) => p.published).map((p: any) => {
               let adv = {} as any;
@@ -336,6 +343,7 @@ export default function ExplorePage() {
           }
 
           if (releasesRes && releasesRes.ok) {
+            gotResponse = true;
             const releasesJson = await releasesRes.json();
             const mappedReleases = (releasesJson.data || []).filter((r: any) => r.published).map((r: any) => {
               let radv = {} as any;
@@ -364,16 +372,20 @@ export default function ExplorePage() {
           }
         }
 
+        if (!gotResponse && combinedData.length === 0) {
+          setConnectionError(true);
+        }
         setRealData(combinedData);
       } catch (error) {
         console.error("Matrix Database Link Failed:", error);
+        setConnectionError(true);
       } finally {
         setIsLoading(false);
       }
     };
 
     fetchMatrixData();
-  }, []);
+  }, [retryNonce]);
 
   useEffect(() => {
     document.body.style.overflow = exploreMode || selectedPreview ? 'hidden' : 'auto';
@@ -574,8 +586,21 @@ export default function ExplorePage() {
                   </div>
                 </motion.div>
               )) : (
-                <div className="col-span-full py-24 text-center border border-dashed border-slate-800 rounded-3xl backdrop-blur-sm">
-                  <p className={`text-base tracking-widest font-mono ${textSecondary}`}>[!] MATRIX IS EMPTY. NO ACTIVE DATA PIPELINES FOUND.</p>
+                <div className="col-span-full py-24 text-center border border-dashed border-slate-800 rounded-3xl backdrop-blur-sm flex flex-col items-center gap-4">
+                  <p className={`text-base tracking-widest font-mono ${textSecondary}`}>
+                    {connectionError
+                      ? '[!] CLOUD BACKEND WAKING UP OR TEMPORARILY UNREACHABLE.'
+                      : '[!] MATRIX IS EMPTY. NO ACTIVE DATA PIPELINES FOUND.'}
+                  </p>
+                  {connectionError && (
+                    <button
+                      type="button"
+                      onClick={() => setRetryNonce(n => n + 1)}
+                      className="px-6 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black text-xs font-black uppercase tracking-widest transition-colors cursor-pointer"
+                    >
+                      Retry Matrix Connection
+                    </button>
+                  )}
                 </div>
               )}
           </div>

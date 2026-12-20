@@ -12,7 +12,7 @@ import { Float, Sparkles, Torus, Sphere, OrbitControls, Icosahedron } from '@rea
 import * as THREE from 'three';
 import Link from 'next/link';
 
-import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { sendContactMessage } from '@/lib/protocols';
 import BottomNav from '@/components/BottomNav';
 import CustomCursor from '@/components/CustomCursor';
@@ -130,7 +130,7 @@ export default function ContactPage() {
       }
 
       try {
-        const res = await fetch(`${API_URL}/api/auth/me`, {
+        const res = await fetchWithRetry(`${API_URL}/api/auth/me`, {
           headers: { Authorization: `Bearer ${token}` }
         });
 

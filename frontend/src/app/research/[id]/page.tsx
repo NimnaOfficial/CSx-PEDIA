@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, fetchWithRetry, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
@@ -308,7 +308,7 @@ export default function ResearchDetailPage() {
       }
 
       try {
-        const res = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+        const res = await fetchWithRetry(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
         if (res.ok) {
           const userJson = await res.json();
           setUserData(userJson.data);
@@ -366,7 +366,7 @@ export default function ResearchDetailPage() {
         // 2. REST Fallback if GraphQL didn't return
         if (!dbData) {
           const viewerToken = getToken();
-          const res = await fetch(`${API_URL}/api/posts/${researchId}`, {
+          const res = await fetchWithRetry(`${API_URL}/api/posts/${researchId}`, {
             headers: viewerToken ? { 'Authorization': `Bearer ${viewerToken}` } : {}
           });
           if (res.status === 401) {
