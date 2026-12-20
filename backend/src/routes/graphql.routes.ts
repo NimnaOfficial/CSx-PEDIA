@@ -3,6 +3,13 @@ import { buildSchema, graphql } from 'graphql';
 import prisma from '../config/prisma';
 import { securityManager } from '../config/securityState';
 import { optionalAuth } from '../middleware/auth.middleware';
+import {
+  isAdminRequester,
+  isAuthenticatedRequester,
+  sanitizePostForGuest,
+  sanitizeReleaseForGuest,
+  sanitizeReleaseForPublic,
+} from '../utils/publicView';
 
 const router = express.Router();
 
@@ -142,11 +149,16 @@ const schema = buildSchema(`
 // Root Resolvers implementation
 const rootResolvers = {
   // --- Research Archive Queries ---
-  researchArticles: async (args: { category?: string; search?: string; sortBy?: string; limit?: number }) => {
+  researchArticles: async (
+    args: { category?: string; search?: string; sortBy?: string; limit?: number },
+    context: any
+  ) => {
     // If DB is held, return safe fallback
     if (securityManager.getState().dbConnectionHeld) {
       return [];
     }
+
+    const isAuthed = isAuthenticatedRequester(context?.user);
 
     try {
       const posts = await prisma.post.findMany({
@@ -156,19 +168,22 @@ const rootResolvers = {
         take: args.limit || 100,
       });
 
-      let results = posts.map(p => ({
-        id: p.id,
-        title: p.title,
-        slug: p.slug,
-        content: p.content,
-        type: p.type || 'Research',
-        published: p.published,
-        createdAt: p.createdAt ? p.createdAt.toISOString() : new Date().toISOString(),
-        categoryName: p.Category?.name || p.type || 'General',
-        categorySlug: p.Category?.slug || 'general',
-        heroImg: p.heroImg,
-        advancedData: p.advancedData,
-      }));
+      let results = posts.map(raw => {
+        const p = isAuthed ? raw : sanitizePostForGuest(raw);
+        return {
+          id: p.id,
+          title: p.title,
+          slug: p.slug,
+          content: p.content,
+          type: p.type || 'Research',
+          published: p.published,
+          createdAt: p.createdAt ? p.createdAt.toISOString() : new Date().toISOString(),
+          categoryName: raw.Category?.name || p.type || 'General',
+          categorySlug: raw.Category?.slug || 'general',
+          heroImg: p.heroImg,
+          advancedData: p.advancedData,
+        };
+      });
 
       if (args.search) {
         const q = args.search.toLowerCase();
@@ -195,14 +210,17 @@ const rootResolvers = {
     }
   },
 
-  article: async (args: { id: string }) => {
+  article: async (args: { id: string }, context: any) => {
+    if (!isAuthenticatedRequester(context?.user)) {
+      throw new Error('AUTH_REQUIRED: Guest users cannot access full research windows. Please authenticate.');
+    }
     if (securityManager.getState().dbConnectionHeld) return null;
     try {
       const p = await prisma.post.findUnique({
         where: { id: args.id },
         include: { Category: true },
       });
-      if (!p) return null;
+      if (!p || (!p.published && !isAdminRequester(context?.user))) return null;
       return {
         id: p.id,
         title: p.title,
@@ -236,35 +254,43 @@ const rootResolvers = {
     }
   },
 
-  projects: async (args: { publishedOnly?: boolean }) => {
+  projects: async (args: { publishedOnly?: boolean }, context: any) => {
     if (securityManager.getState().dbConnectionHeld) return [];
+    const isAdmin = isAdminRequester(context?.user);
+    const isAuthed = isAuthenticatedRequester(context?.user);
     try {
       const releases = await prisma.release.findMany({
-        where: args.publishedOnly ? { published: true } : undefined,
+        where: (!isAuthed || args.publishedOnly) ? { published: true } : undefined,
         orderBy: { publishedAt: 'desc' },
       });
-      return releases.map(r => ({
-        id: r.id,
-        projectName: r.projectName,
-        version: r.version,
-        releaseNotes: r.releaseNotes,
-        downloadUrl: r.downloadUrl,
-        heroImg: r.heroImg,
-        advancedData: r.advancedData,
-        published: r.published,
-        publishedAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
-        createdAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
-      }));
+      return releases.map(raw => {
+        const r = isAdmin ? raw : isAuthed ? sanitizeReleaseForPublic(raw) : sanitizeReleaseForGuest(raw);
+        return {
+          id: r.id,
+          projectName: r.projectName,
+          version: r.version,
+          releaseNotes: r.releaseNotes,
+          downloadUrl: r.downloadUrl,
+          heroImg: r.heroImg,
+          advancedData: r.advancedData,
+          published: r.published,
+          publishedAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
+          createdAt: r.publishedAt ? r.publishedAt.toISOString() : new Date().toISOString(),
+        };
+      });
     } catch {
       return [];
     }
   },
 
-  project: async (args: { id: string }) => {
+  project: async (args: { id: string }, context: any) => {
+    if (!isAuthenticatedRequester(context?.user)) {
+      throw new Error('AUTH_REQUIRED: Guest users cannot access full project windows. Please authenticate.');
+    }
     if (securityManager.getState().dbConnectionHeld) return null;
     try {
       const r = await prisma.release.findUnique({ where: { id: args.id } });
-      if (!r) return null;
+      if (!r || (!r.published && !isAdminRequester(context?.user))) return null;
       return {
         id: r.id,
         projectName: r.projectName,

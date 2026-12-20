@@ -1,5 +1,6 @@
 "use client";
 import { API_URL, handleSafeAdminLogout } from '@/lib/api';
+import { sendContactMessage } from '@/lib/protocols';
 import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -191,15 +192,25 @@ export default function AdvancedSettingsMatrix() {
   const [requestStatus, setRequestStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [adminRequestText, setAdminRequestText] = useState('');
   
-  const handleAdminRequest = () => {
-    if (!adminRequestText.trim()) return;
+  const handleAdminRequest = async () => {
+    const cleanText = adminRequestText.trim();
+    if (!cleanText || requestStatus === 'sending') return;
     setRequestStatus('sending');
-    // Simulate sending network request
-    setTimeout(() => {
+    try {
+      await sendContactMessage({
+        name: userData?.fullName || userData?.username || 'Authenticated Operator',
+        email: userData?.email || '',
+        subject: 'Admin Clearance / Settings Support Request',
+        message: cleanText,
+      });
       setRequestStatus('sent');
       setAdminRequestText('');
-      setTimeout(() => setRequestStatus('idle'), 3000);
-    }, 2500);
+      setTimeout(() => setRequestStatus('idle'), 3500);
+    } catch (err: any) {
+      console.error('Admin request dispatch failed:', err);
+      alert(err?.message || 'Unable to transmit request to administrator. Please try again.');
+      setRequestStatus('idle');
+    }
   };
 
   useEffect(() => {
@@ -209,8 +220,15 @@ export default function AdvancedSettingsMatrix() {
       if (e.key === 'PrintScreen' || e.metaKey || e.key === 'Meta' || (e.shiftKey && (e.metaKey || e.ctrlKey))) { setIsCodeRevealed(false); }
     };
     const handleCopy = (e: ClipboardEvent) => {
-      e.preventDefault();
-      e.clipboardData?.setData('text/plain', '[ACCESS DENIED - ENCRYPTED PAYLOAD]');
+      const target = e.target as HTMLElement | null;
+      const selNode = window.getSelection()?.anchorNode as HTMLElement | null;
+      const isInsideSecret =
+        Boolean(target?.closest?.('.secure-code-container')) ||
+        Boolean(selNode?.parentElement?.closest?.('.secure-code-container'));
+      if (isInsideSecret) {
+        e.preventDefault();
+        e.clipboardData?.setData('text/plain', '[ACCESS DENIED - ENCRYPTED PAYLOAD]');
+      }
     };
 
     window.addEventListener('blur', handleBlur);

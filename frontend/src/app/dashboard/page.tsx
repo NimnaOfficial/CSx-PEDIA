@@ -5,7 +5,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, Icosahedron, MeshTransmissionMaterial, Sparkles } from '@react-three/drei';
+import { Float, Icosahedron, Sparkles } from '@react-three/drei';
 import * as THREE from 'three';
 import { User, Mail, Fingerprint, ShieldCheck, LogOut, Clock, Activity, Lock } from 'lucide-react';
 
@@ -31,14 +31,12 @@ function DataCore({ isLightMode }: { isLightMode: boolean }) {
   return (
     <Float speed={2} rotationIntensity={0.5} floatIntensity={1}>
       <Icosahedron ref={coreRef} args={[1.5, 0]} position={[0, 0, 0]}>
-        <MeshTransmissionMaterial 
-          backside 
-          thickness={0.5} 
-          roughness={0.1} 
-          ior={1.2}
-          distortionScale={0}
-          temporalDistortion={0}
+        <meshStandardMaterial 
           color={isLightMode ? "#0ea5e9" : "#a855f7"} 
+          emissive={isLightMode ? "#0284c7" : "#a855f7"}
+          emissiveIntensity={0.6}
+          roughness={0.15}
+          metalness={0.8}
           wireframe={true}
         />
       </Icosahedron>
@@ -136,7 +134,7 @@ export default function UserDashboard() {
       <ThemeToggle isLight={isLightMode} toggleTheme={toggleTheme} />
 
       <div className="fixed inset-0 z-0 pointer-events-none">
-        <Canvas camera={{ position: [0, 0, 6], fov: 45 }} dpr={[1, 1.5]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
+        <Canvas camera={{ position: [0, 0, 6], fov: 45 }} dpr={[1, 1.25]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
           <ambientLight intensity={isLightMode ? 0.8 : 0.2} />
           <directionalLight position={[5, 5, 5]} intensity={isLightMode ? 2 : 1} color={isLightMode ? "#0ea5e9" : "#a855f7"} />
           <Sparkles count={100} scale={10} size={1} speed={0.4} color={isLightMode ? "#0ea5e9" : "#00f0ff"} opacity={0.3} />

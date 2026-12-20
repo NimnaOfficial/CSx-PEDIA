@@ -22,6 +22,8 @@ interface SecurityStatus {
   };
   defconLevel: number;
   threatStatus: string;
+  isVerifiedAdmin?: boolean;
+  viewerRole?: string;
 }
 
 export default function LockdownGuardian({ children }: { children: React.ReactNode }) {
@@ -39,19 +41,25 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
 
   const checkIdentity = useCallback(() => {
     if (typeof window === 'undefined') return false;
-    const role = localStorage.getItem('userRole');
     const token = getToken();
-    const adminCheck = (role === 'admin' || Boolean(localStorage.getItem('matrix_admin_vault'))) && Boolean(token);
-    setIsAdmin(adminCheck);
-    return adminCheck;
+    if (!token) {
+      setIsAdmin(false);
+      return false;
+    }
+    return Boolean(token);
   }, []);
 
   const fetchSecurityStatus = useCallback(async () => {
     try {
-      const res = await fetch(`${API_URL}/api/security/status`);
+      const token = getToken();
+      const res = await fetch(`${API_URL}/api/security/status`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
       if (res.ok) {
         const json = await res.json();
         setStatus(json.data);
+        // Server-verified admin authority (cannot be spoofed via localStorage tampering)
+        setIsAdmin(Boolean(json.data?.isVerifiedAdmin));
       }
     } catch (e) {
       // Network error or backend offline
@@ -356,40 +364,58 @@ export default function LockdownGuardian({ children }: { children: React.ReactNo
           </div>
 
           <div className="flex items-center space-x-3 shrink-0">
-            <button
-              onClick={async () => {
-                const token = typeof window !== 'undefined' ? localStorage.getItem('matrix_token') : null;
-                try {
-                  const res = await fetch(`${API_URL}/api/security/emergency-disarm`, {
-                    method: 'POST',
-                    headers: {
-                      'Content-Type': 'application/json',
-                      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                    },
-                    body: JSON.stringify({ key: 'Admin@Nima2026!' }),
-                  });
-                  if (res.ok) {
-                    await fetchSecurityStatus();
-                    alert('CIRCUIT BREAKER DISARMED: Normal database connectivity restored.');
-                    window.location.reload();
-                  } else {
-                    router.push('/admin/security');
-                  }
-                } catch {
-                  router.push('/admin/security');
-                }
-              }}
-              className="px-3 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-colors shadow-md"
-            >
-              <span>Disarm DB Circuit Breaker</span>
-            </button>
-            <button
-              onClick={() => router.push('/admin/security')}
-              className="px-3 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-colors"
-            >
-              <span>Security Center</span>
-              <ExternalLink size={12} />
-            </button>
+            {isAdmin ? (
+              <>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const token = getToken();
+                    if (!token) {
+                      setIsOverrideModalOpen(true);
+                      return;
+                    }
+                    try {
+                      const res = await fetch(`${API_URL}/api/security/emergency-disarm`, {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          Authorization: `Bearer ${token}`,
+                        },
+                      });
+                      if (res.ok) {
+                        await fetchSecurityStatus();
+                        alert('CIRCUIT BREAKER DISARMED: Normal database connectivity restored.');
+                        window.location.reload();
+                      } else {
+                        router.push('/admin/security');
+                      }
+                    } catch {
+                      router.push('/admin/security');
+                    }
+                  }}
+                  className="px-3 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-colors shadow-md"
+                >
+                  <span>Disarm DB Circuit Breaker</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/admin/security')}
+                  className="px-3 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-colors"
+                >
+                  <span>Security Center</span>
+                  <ExternalLink size={12} />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsOverrideModalOpen(true)}
+                className="px-3 py-1 bg-amber-700 hover:bg-amber-600 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center space-x-1 cursor-pointer transition-colors"
+              >
+                <KeyRound size={12} />
+                <span>Admin Override</span>
+              </button>
+            )}
           </div>
         </div>
       )}

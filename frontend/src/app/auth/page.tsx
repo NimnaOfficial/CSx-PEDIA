@@ -1,6 +1,7 @@
 "use client";
 
 import { API_URL, persistAdminSession } from '@/lib/api';
+import { invalidateProtocolCache } from '@/lib/protocols';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/navigation';
@@ -44,8 +45,8 @@ function CinematicCore({ authState, isBooting, isLightMode }: { authState: strin
   return (
     <group ref={coreRef}>
       <Float speed={2} rotationIntensity={0.5} floatIntensity={1}>
-        <Sphere args={[isBooting ? 2 : 1.5, 36, 36]}>
-          <MeshTransmissionMaterial backside thickness={0.6} roughness={0.08} ior={1.3} color={getCoreColor()} distortion={authState === 'scanning' ? 0.6 : 0.05} distortionScale={0.8} temporalDistortion={0} />
+        <Sphere args={[isBooting ? 2 : 1.5, 28, 28]}>
+          <MeshTransmissionMaterial backside samples={2} resolution={256} thickness={0.6} roughness={0.08} ior={1.3} color={getCoreColor()} distortion={authState === 'scanning' ? 0.6 : 0.05} distortionScale={0.8} temporalDistortion={0} />
         </Sphere>
         {Array.from({ length: 3 }).map((_, i) => (
           <mesh key={i} position={[Math.sin(i * 2) * 2.5, Math.cos(i * 2) * 2.5, 0]}>
@@ -86,11 +87,26 @@ export default function AuthGateway() {
   const [resetSuccess, setResetSuccess] = useState(false);
 
   const [isLoading, setIsLoading] = useState(false);
+  const [redirectTarget, setRedirectTarget] = useState<string>('/');
+  const [authNotice, setAuthNotice] = useState<string>('');
   const isSubmittingRef = useRef(false);
 
   useEffect(() => {
     setIsMounted(true);
-    const timer = setTimeout(() => setIsBooting(false), 2500);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const rawRedirect = params.get('redirect') || '';
+      // Strictly allow safe internal relative routes only (prevent open redirect)
+      if (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/auth')) {
+        setRedirectTarget(rawRedirect);
+      }
+      if (params.get('reason') === 'auth_required') {
+        setAuthNotice('AUTHENTICATION REQUIRED: Full Research & Project windows are restricted to verified operators. Sign in to unlock.');
+        setIsBooting(false); // Skip boot delay when redirected from a protected window
+        return;
+      }
+    }
+    const timer = setTimeout(() => setIsBooting(false), 1800);
     return () => clearTimeout(timer);
   }, []);
 
@@ -119,6 +135,7 @@ export default function AuthGateway() {
 
       if (response.ok) {
         const assignedRole = data.data?.user?.role || data.user?.role || 'user';
+        invalidateProtocolCache();
         if (assignedRole === 'admin') persistAdminSession(data.token);
         else { localStorage.setItem('matrix_token', data.token); localStorage.setItem('userRole', assignedRole); }
 
@@ -130,7 +147,7 @@ export default function AuthGateway() {
         }
 
         setAuthState('success');
-        setTimeout(() => router.push('/'), 1500);
+        setTimeout(() => router.push(redirectTarget), 1200);
       } else {
         setAuthState('error'); setAuthError(data.message || 'Invalid Cryptographic Handshake');
         setTimeout(() => setAuthState('idle'), 3000);
@@ -335,13 +352,13 @@ export default function AuthGateway() {
       <ThemeToggle isLight={isLightMode} toggleTheme={toggleTheme} />
 
       <div className="fixed inset-0 z-0 pointer-events-none">
-        <Canvas camera={{ position: [0, 0, 8], fov: 45 }} dpr={[1, 1.5]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
+        <Canvas camera={{ position: [0, 0, 8], fov: 45 }} dpr={[1, 1.25]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
           <ambientLight intensity={isLightMode ? 0.6 : 0.2} />
           <directionalLight position={[5, 5, -5]} intensity={isLightMode ? 2.5 : 2} color={isLightMode ? "#0284c7" : "#00f0ff"} />
-          <Sparkles count={80} scale={15} size={1} speed={0.2} color={authState === 'success' ? "#a855f7" : (isLightMode ? "#0284c7" : "#00f0ff")} opacity={isLightMode ? 0.15 : 0.3} />
+          <Sparkles count={60} scale={15} size={1} speed={0.2} color={authState === 'success' ? "#a855f7" : (isLightMode ? "#0284c7" : "#00f0ff")} opacity={isLightMode ? 0.15 : 0.3} />
           <CinematicCore authState={authState} isBooting={isBooting} isLightMode={isLightMode} />
-          <EffectComposer>
-            <Bloom luminanceThreshold={isLightMode ? 0.6 : 0.15} mipmapBlur intensity={isBooting ? 2.0 : 1.2} radius={0.7} />
+          <EffectComposer multisampling={0}>
+            <Bloom luminanceThreshold={isLightMode ? 0.6 : 0.15} mipmapBlur levels={4} intensity={isBooting ? 1.8 : 1.1} radius={0.65} />
             <Glitch active={authState === 'error'} delay={new THREE.Vector2(0, 0)} duration={new THREE.Vector2(0.1, 0.3)} strength={new THREE.Vector2(0.2, 0.6)} mode={GlitchMode.CONSTANT_MILD} />
           </EffectComposer>
         </Canvas>
@@ -363,6 +380,12 @@ export default function AuthGateway() {
               <div className="w-full max-w-md pt-20 lg:pt-0">
                 
                 <div className="mb-8 text-center lg:text-left">
+                  {authNotice && (
+                    <div className={`mb-5 p-3.5 rounded-xl border text-xs font-mono leading-relaxed flex items-start gap-2.5 text-left ${isLightMode ? 'bg-amber-50 border-amber-300 text-amber-900' : 'bg-amber-950/30 border-amber-500/40 text-amber-300'}`}>
+                      <Lock size={15} className="shrink-0 mt-0.5 text-amber-500" />
+                      <span>{authNotice}</span>
+                    </div>
+                  )}
                   <h2 className={`text-3xl font-bold tracking-wide mb-2 ${textPrimary}`}>
                     {mode === 'login' 
                       ? 'Access Matrix' 

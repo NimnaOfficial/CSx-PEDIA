@@ -1,5 +1,5 @@
 import express from 'express';
-import { protect, adminGuard } from '../middleware/auth.middleware';
+import { protect, adminGuard, optionalAuth } from '../middleware/auth.middleware';
 import {
   getPublicSecurityStatus,
   getSecurityDashboard,
@@ -21,7 +21,7 @@ import {
 const router = express.Router();
 
 // Public Telemetry & SSE Stream Routes (Accessible by all clients, even during lockdown)
-router.get('/status', getPublicSecurityStatus);
+router.get('/status', optionalAuth, getPublicSecurityStatus);
 router.get('/stream', streamSecurityEvents);
 
 // Emergency Disarm Failsafe (Bypasses regular middleware barriers with master key or admin clearance)

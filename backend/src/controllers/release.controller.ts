@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import crypto from 'crypto';
 import { catchAsync } from '../utils/catchAsync';
-import { isAdminRequester, sanitizeReleaseForPublic } from '../utils/publicView';
+import { isAdminRequester, isAuthenticatedRequester, sanitizeReleaseForPublic, sanitizeReleaseForGuest } from '../utils/publicView';
 
 const parseDate = (value: unknown): Date | null => {
   if (!value) return null;
@@ -88,12 +88,25 @@ export const deleteRelease = catchAsync(async (req: Request, res: Response) => {
 // 4. FETCH RELEASE DIRECTORY (ADMIN OR PUBLIC)
 // ==========================================
 export const getReleases = catchAsync(async (req: Request, res: Response) => {
-  const releases = await prisma.release.findMany({ orderBy: { publishedAt: 'desc' } });
+  const isAdmin = isAdminRequester(req.user);
+  const isAuthed = isAuthenticatedRequester(req.user);
 
-  // Admins see everything. Everyone else sees drafts only as teasers (no notes / download link / details).
-  const data = isAdminRequester(req.user) ? releases : releases.map(sanitizeReleaseForPublic);
+  const releases = await prisma.release.findMany({
+    where: isAuthed ? undefined : { published: true },
+    orderBy: { publishedAt: 'desc' },
+  });
 
-  res.status(200).json({ status: 'success', results: data.length, data });
+  // Security Tiering:
+  // - Admin: all releases + drafts in full
+  // - Authenticated user: full published releases, body-less draft teasers
+  // - Unauthenticated guest: published card previews ONLY (no downloadUrl, no full specs/code)
+  const data = isAdmin
+    ? releases
+    : isAuthed
+      ? releases.map(sanitizeReleaseForPublic)
+      : releases.map(sanitizeReleaseForGuest);
+
+  res.status(200).json({ status: 'success', results: data.length, previewOnly: !isAuthed, data });
 });
 
 // ==========================================

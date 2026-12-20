@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { motion, useMotionValue, useSpring, useVelocity, useTransform } from 'framer-motion';
 import { useTheme } from '@/context/ThemeContext';
@@ -8,7 +8,9 @@ import { useTheme } from '@/context/ThemeContext';
 export default function CustomCursor() {
   const pathname = usePathname() || '';
   const [isMounted, setIsMounted] = useState(false);
+  const [isFinePointer, setIsFinePointer] = useState(true);
   const { isLightMode } = useTheme();
+  const coordsRef = useRef<HTMLDivElement>(null);
 
   // 1. DYNAMIC CHAMELEON THEME ENGINE
   let activeColor = isLightMode ? '#0284c7' : '#00f0ff'; // Matrix Cyan (or Rich Sky in light)
@@ -37,24 +39,33 @@ export default function CustomCursor() {
   const bankX = useTransform(velY, [-2000, 2000], [25, -25]); 
   const bankY = useTransform(velX, [-2000, 2000], [-25, 25]); 
 
-  // Interactive States
+  // Interactive States (minimal React state — coords updated directly via DOM ref for zero re-render overhead)
   const [isHovering, setIsHovering] = useState(false);
   const [isClicking, setIsClicking] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
-  const [scrollDelta, setScrollDelta] = useState(0);
+  const [scrollDir, setScrollDir] = useState<-1 | 0 | 1>(0);
 
   useEffect(() => {
     setIsMounted(true);
     if (typeof window === 'undefined') return;
+    if (window.matchMedia && !window.matchMedia('(pointer: fine)').matches) {
+      setIsFinePointer(false);
+      return;
+    }
 
     let lastHoverCheck = 0;
+    let lastCoordCheck = 0;
     const handleMouseMove = (e: MouseEvent) => {
       cursorX.set(e.clientX);
       cursorY.set(e.clientY);
       setIsVisible(prev => (prev ? prev : true));
-      
+
       const now = performance.now();
-      if (now - lastHoverCheck > 50) {
+      if (coordsRef.current && now - lastCoordCheck > 32) {
+        lastCoordCheck = now;
+        coordsRef.current.textContent = `X: ${Math.round(e.clientX)} Y: ${Math.round(e.clientY)}`;
+      }
+      if (now - lastHoverCheck > 60) {
         lastHoverCheck = now;
         const target = e.target as HTMLElement;
         const isInteractive = !!target?.closest?.('a, button, input, textarea, select, [role="button"], [role="link"], .cursor-pointer');
@@ -69,9 +80,10 @@ export default function CustomCursor() {
 
     let scrollTimeout: NodeJS.Timeout;
     const handleWheel = (e: WheelEvent) => {
-      setScrollDelta(e.deltaY);
+      const nextDir: -1 | 0 | 1 = e.deltaY > 0 ? 1 : e.deltaY < 0 ? -1 : 0;
+      setScrollDir(prev => (prev === nextDir ? prev : nextDir));
       clearTimeout(scrollTimeout);
-      scrollTimeout = setTimeout(() => setScrollDelta(0), 150);
+      scrollTimeout = setTimeout(() => setScrollDir(0), 160);
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
@@ -92,8 +104,8 @@ export default function CustomCursor() {
     };
   }, [cursorX, cursorY]);
 
-  // Prevents Next.js Hydration Errors
-  if (!isMounted) return null;
+  // Prevents Next.js Hydration Errors & disables on touch devices
+  if (!isMounted || !isFinePointer) return null;
 
   return (
     <>
@@ -128,7 +140,7 @@ export default function CustomCursor() {
             {/* Middle Finger */}
             <motion.g style={{ transformOrigin: "21px 24px" }} animate={{ rotateZ: isHovering ? 5 : 0 }}>
               <rect x="18" y="9" width="6" height="16" fill="url(#armor-dark)" />
-              <motion.g style={{ transformOrigin: "21px 9px" }} animate={{ rotateZ: isClicking ? 65 : 0, y: scrollDelta !== 0 ? (scrollDelta > 0 ? 5 : -2) : 0 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}>
+              <motion.g style={{ transformOrigin: "21px 9px" }} animate={{ rotateZ: isClicking ? 65 : 0, y: scrollDir !== 0 ? (scrollDir > 0 ? 5 : -2) : 0 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}>
                 <rect x="19" y="-2" width="4" height="12" fill="url(#armor-light)" />
               </motion.g>
               <circle cx="21" cy="24" r="3" fill="url(#armor-light)" />
@@ -136,7 +148,7 @@ export default function CustomCursor() {
             {/* Ring Finger */}
             <motion.g style={{ transformOrigin: "28px 25px" }} animate={{ rotateZ: isHovering ? 10 : 0 }}>
               <rect x="25" y="12" width="5" height="14" fill="url(#armor-dark)" />
-              <motion.g style={{ transformOrigin: "27.5px 12px" }} animate={{ rotateZ: isClicking ? 75 : 0, y: scrollDelta !== 0 ? (scrollDelta > 0 ? -2 : 5) : 0 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}>
+              <motion.g style={{ transformOrigin: "27.5px 12px" }} animate={{ rotateZ: isClicking ? 75 : 0, y: scrollDir !== 0 ? (scrollDir > 0 ? -2 : 5) : 0 }} transition={{ type: "spring", stiffness: 400, damping: 20 }}>
                 <rect x="26" y="3" width="3.5" height="10" fill="url(#armor-light)" />
               </motion.g>
               <circle cx="27.5" cy="25" r="2.5" fill="url(#armor-light)" />
@@ -162,25 +174,25 @@ export default function CustomCursor() {
       </motion.div>
 
       {/* TELEMETRY HUD */}
-      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99997]" style={{ x: smoothX, y: smoothY, translateX: "32px", translateY: "16px" }}>
+      <motion.div className="fixed top-0 left-0 pointer-events-none z-[99997]" animate={{ opacity: isVisible ? 1 : 0 }} transition={{ duration: 0.15 }} style={{ x: smoothX, y: smoothY, translateX: "32px", translateY: "16px" }}>
         <div className={`flex flex-col border-l-2 pl-2 py-1 ${
           isLightMode 
-            ? 'bg-white/80 backdrop-blur-md shadow-sm border-l-2' 
-            : 'bg-black/40 backdrop-blur-sm'
+            ? 'bg-white/90 shadow-sm border-l-2' 
+            : 'bg-[#020612]/80'
         }`} style={{ borderColor: activeColor }}>
           <motion.div 
             animate={{ color: isHovering ? activeColor : (isLightMode ? '#334155' : '#94a3b8') }} 
             className="text-[9px] font-mono font-black uppercase tracking-[0.2em] whitespace-nowrap"
           >
-            {scrollDelta !== 0 ? '» SCROLL_ACTUATOR' : isClicking ? '» ENGAGING_TARGET' : isHovering ? '» TARGET_LOCKED' : '» MECH_IDLE'}
+            {scrollDir !== 0 ? '» SCROLL_ACTUATOR' : isClicking ? '» ENGAGING_TARGET' : isHovering ? '» TARGET_LOCKED' : '» MECH_IDLE'}
           </motion.div>
-          <motion.div 
-            animate={{ opacity: isHovering ? 1 : 0.8 }} 
-            className="text-[7px] font-mono tracking-[0.3em] uppercase font-bold" 
+          <div 
+            ref={coordsRef}
+            className="text-[7px] font-mono tabular-nums tracking-[0.3em] uppercase font-bold opacity-85" 
             style={{ color: activeColor }}
           >
-            X: {Math.round(cursorX.get())} Y: {Math.round(cursorY.get())}
-          </motion.div>
+            X: 0 Y: 0
+          </div>
         </div>
       </motion.div>
     </>

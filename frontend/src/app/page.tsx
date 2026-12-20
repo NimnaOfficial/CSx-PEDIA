@@ -1,9 +1,9 @@
 "use client";
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
-import { useRef, useEffect, useState } from 'react';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { useRef, useEffect, useState, useMemo, type MutableRefObject } from 'react';
 import { useRouter } from 'next/navigation';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, MeshTransmissionMaterial, Box, Cylinder, Sphere, TorusKnot, Sparkles, MeshDistortMaterial, PresentationControls } from '@react-three/drei';
+import { Float, Box, Cylinder, Sphere, TorusKnot, Sparkles, MeshDistortMaterial, PresentationControls } from '@react-three/drei';
 import { EffectComposer, Bloom } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import { 
@@ -11,155 +11,253 @@ import {
 } from 'lucide-react'; 
 import Link from 'next/link';
 
-import BottomNav from '@/components/BottomNav';
+import BottomNav, { type UserRole } from '@/components/BottomNav';
 import CustomCursor from '@/components/CustomCursor';
 import NextGenButton from '@/components/NextGenButton';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import Footer from '@/components/Footer';
 import BootSequence from '@/components/BootSequence';
+import LiveClock from '@/components/LiveClock';
 import { motion, AnimatePresence } from 'framer-motion';
 
 // ==========================================
-// 1. MASSIVE DIGITAL TECH OBJECTS (RESTORED)
+// 1. MASSIVE DIGITAL TECH OBJECTS (GPU-OPTIMIZED — ZERO MATERIAL LEAKS)
 // ==========================================
 
-function DigitalLaptop({ scale }: { scale: number }) {
+function DigitalLaptop({ active }: { active: boolean }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const mats = useMemo(() => ({
+    chassis: new THREE.MeshStandardMaterial({ color: '#020813', metalness: 0.9, roughness: 0.15 }),
+    keys: new THREE.MeshStandardMaterial({ color: '#000000', wireframe: true, emissive: '#0ea5e9', emissiveIntensity: 0.3 }),
+    trackpad: new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.4 }),
+    screen: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#00f0ff', emissiveIntensity: 1.5, wireframe: true }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    const s = THREE.MathUtils.damp(groupRef.current.scale.x, active ? 0.68 : 0, 7, delta);
+    groupRef.current.scale.setScalar(s);
+    groupRef.current.visible = s > 0.01;
+  });
+
   return (
-    <group scale={scale} position={[0, -0.2, 0]}>
-      <Box args={[2.4, 0.08, 1.8]} position={[0, 0, 0]} material={new THREE.MeshPhysicalMaterial({ color: "#020813", metalness: 0.9, roughness: 0.1 })} />
-      <Box args={[2.1, 0.081, 0.8]} position={[0, 0, -0.2]} material={new THREE.MeshStandardMaterial({ color: "#000", wireframe: true, emissive: "#0ea5e9", emissiveIntensity: 0.2 })} />
-      <Box args={[0.8, 0.082, 0.4]} position={[0, 0, 0.55]} material={new THREE.MeshStandardMaterial({ color: "#0f172a" })} />
+    <group ref={groupRef} scale={0} position={[0, -0.2, 0]}>
+      <Box args={[2.4, 0.08, 1.8]} position={[0, 0, 0]} material={mats.chassis} />
+      <Box args={[2.1, 0.081, 0.8]} position={[0, 0, -0.2]} material={mats.keys} />
+      <Box args={[0.8, 0.082, 0.4]} position={[0, 0, 0.55]} material={mats.trackpad} />
       <group position={[0, 0.04, -0.9]} rotation={[-0.2, 0, 0]}>
-        <Box args={[2.4, 1.6, 0.05]} position={[0, 0.8, 0.025]} material={new THREE.MeshPhysicalMaterial({ color: "#020813", metalness: 0.9 })} />
-        <Box args={[2.3, 1.5, 0.01]} position={[0, 0.8, 0.055]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#00f0ff", emissiveIntensity: 1.5, wireframe: true })} />
+        <Box args={[2.4, 1.6, 0.05]} position={[0, 0.8, 0.025]} material={mats.chassis} />
+        <Box args={[2.3, 1.5, 0.01]} position={[0, 0.8, 0.055]} material={mats.screen} />
       </group>
-      <Sparkles count={40} scale={2} size={1.5} color="#00f0ff" position={[0, 0.8, -0.5]} />
+      {active && <Sparkles count={30} scale={2} size={1.5} color="#00f0ff" position={[0, 0.8, -0.5]} />}
     </group>
   );
 }
 
-function DigitalFlask({ scale }: { scale: number }) {
+function DigitalFlask({ active }: { active: boolean }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const mats = useMemo(() => ({
+    glass: new THREE.MeshPhysicalMaterial({ color: '#0ea5e9', metalness: 0.15, roughness: 0.08, transparent: true, opacity: 0.42, clearcoat: 1, emissive: '#0284c7', emissiveIntensity: 0.35 }),
+    rim: new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.8, roughness: 0.2 }),
+    core: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#00f0ff', emissiveIntensity: 2, wireframe: true }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+    const s = THREE.MathUtils.damp(groupRef.current.scale.x, active ? 0.68 : 0, 7, delta);
+    groupRef.current.scale.setScalar(s);
+    groupRef.current.visible = s > 0.01;
+  });
+
   return (
-    <group scale={scale} position={[0, -0.8, 0]}>
-      <Cylinder args={[0.3, 1.2, 1.8, 32]} position={[0, 0.9, 0]}>
-        <MeshTransmissionMaterial backside samples={2} resolution={256} thickness={0.5} chromaticAberration={0.1} color="#0ea5e9" distortionScale={0} temporalDistortion={0} />
-      </Cylinder>
-      <Cylinder args={[0.3, 0.3, 0.8, 32]} position={[0, 2.2, 0]}>
-        <MeshTransmissionMaterial backside samples={2} resolution={256} thickness={0.5} chromaticAberration={0.1} color="#0ea5e9" distortionScale={0} temporalDistortion={0} />
-      </Cylinder>
-      <Cylinder args={[0.35, 0.35, 0.1, 32]} position={[0, 2.65, 0]} material={new THREE.MeshPhysicalMaterial({ color: "#e2e8f0" })} />
-      <Cylinder args={[0.4, 1.15, 1.2, 32]} position={[0, 0.65, 0]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#00f0ff", emissiveIntensity: 2, wireframe: true })} />
-      <Sparkles count={50} scale={1.5} size={3} speed={2} color="#ffffff" position={[0, 1.5, 0]} />
+    <group ref={groupRef} scale={0} position={[0, -0.8, 0]}>
+      <Cylinder args={[0.3, 1.2, 1.8, 24]} position={[0, 0.9, 0]} material={mats.glass} />
+      <Cylinder args={[0.3, 0.3, 0.8, 24]} position={[0, 2.2, 0]} material={mats.glass} />
+      <Cylinder args={[0.35, 0.35, 0.1, 24]} position={[0, 2.65, 0]} material={mats.rim} />
+      <Cylinder args={[0.4, 1.15, 1.2, 24]} position={[0, 0.65, 0]} material={mats.core} />
+      {active && <Sparkles count={36} scale={1.5} size={2.5} speed={1.5} color="#ffffff" position={[0, 1.5, 0]} />}
     </group>
   );
 }
 
-function DataHelix({ scale }: { scale: number }) {
-  const ref = useRef<THREE.Group>(null);
-  useFrame((state) => { if (ref.current) ref.current.rotation.y = state.clock.elapsedTime * 0.5; });
-  const strands = [];
-  for(let i = 0; i < 12; i++) {
-    const y = (i - 5.5) * 0.3;
-    const rot = i * 0.4;
-    strands.push(
-      <group key={i} position={[0, y, 0]} rotation={[0, rot, 0]}>
-        <Sphere args={[0.15, 16, 16]} position={[0.8, 0, 0]} material={new THREE.MeshStandardMaterial({ color: "#00f0ff", emissive: "#00f0ff", emissiveIntensity: 2 })} />
-        <Sphere args={[0.15, 16, 16]} position={[-0.8, 0, 0]} material={new THREE.MeshStandardMaterial({ color: "#4f46e5", emissive: "#4f46e5", emissiveIntensity: 2 })} />
-        <Cylinder args={[0.02, 0.02, 1.6]} rotation={[0, 0, Math.PI/2]} material={new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, opacity: 0.3 })} />
-      </group>
-    );
-  }
-  return <group scale={scale} ref={ref}>{strands}</group>;
-}
+const HELIX_INDICES = Array.from({ length: 12 }, (_, i) => ({ i, y: (i - 5.5) * 0.3, rot: i * 0.4 }));
 
-function DigitalLedgerBook({ scale }: { scale: number }) {
+function DataHelix({ active }: { active: boolean }) {
   const ref = useRef<THREE.Group>(null);
-  useFrame((state) => { if (ref.current) ref.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.5) * 0.2; });
+  const mats = useMemo(() => ({
+    cyan: new THREE.MeshStandardMaterial({ color: '#00f0ff', emissive: '#00f0ff', emissiveIntensity: 2 }),
+    indigo: new THREE.MeshStandardMaterial({ color: '#4f46e5', emissive: '#4f46e5', emissiveIntensity: 2 }),
+    bar: new THREE.MeshStandardMaterial({ color: '#ffffff', transparent: true, opacity: 0.3 }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((state, delta) => {
+    if (!ref.current) return;
+    const s = THREE.MathUtils.damp(ref.current.scale.x, active ? 0.68 : 0, 7, delta);
+    ref.current.scale.setScalar(s);
+    ref.current.visible = s > 0.01;
+    if (ref.current.visible) ref.current.rotation.y = state.clock.elapsedTime * 0.5;
+  });
+
   return (
-    <group scale={scale} ref={ref} rotation={[0.4, 0, 0]}>
-      <Box args={[1.8, 0.05, 2.4]} position={[-0.9, 0, 0]} rotation={[0, 0, 0.1]} material={new THREE.MeshPhysicalMaterial({ color: "#020617", metalness: 1, roughness: 0.1, clearcoat: 1 })} />
-      <Box args={[1.8, 0.05, 2.4]} position={[0.9, 0, 0]} rotation={[0, 0, -0.1]} material={new THREE.MeshPhysicalMaterial({ color: "#020617", metalness: 1, roughness: 0.1, clearcoat: 1 })} />
-      <Box args={[1.7, 0.1, 2.3]} position={[-0.85, 0.1, 0]} rotation={[0, 0, 0.1]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#00f0ff", emissiveIntensity: 1.5, wireframe: true })} />
-      <Box args={[1.7, 0.1, 2.3]} position={[0.85, 0.1, 0]} rotation={[0, 0, -0.1]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#00f0ff", emissiveIntensity: 1.5, wireframe: true })} />
-      <Cylinder args={[0.15, 0.15, 2.4, 16]} rotation={[Math.PI/2, 0, 0]} position={[0, -0.05, 0]} material={new THREE.MeshStandardMaterial({ color: "#0ea5e9" })} />
+    <group scale={0} ref={ref}>
+      {HELIX_INDICES.map(({ i, y, rot }) => (
+        <group key={i} position={[0, y, 0]} rotation={[0, rot, 0]}>
+          <Sphere args={[0.15, 12, 12]} position={[0.8, 0, 0]} material={mats.cyan} />
+          <Sphere args={[0.15, 12, 12]} position={[-0.8, 0, 0]} material={mats.indigo} />
+          <Cylinder args={[0.02, 0.02, 1.6, 8]} rotation={[0, 0, Math.PI / 2]} material={mats.bar} />
+        </group>
+      ))}
     </group>
   );
 }
 
-function CPUMicrochip({ scale }: { scale: number }) {
+function DigitalLedgerBook({ active }: { active: boolean }) {
   const ref = useRef<THREE.Group>(null);
-  useFrame((state) => { if (ref.current) ref.current.rotation.y = state.clock.elapsedTime * 0.2; });
+  const mats = useMemo(() => ({
+    cover: new THREE.MeshStandardMaterial({ color: '#020617', metalness: 0.9, roughness: 0.15 }),
+    pages: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#00f0ff', emissiveIntensity: 1.5, wireframe: true }),
+    spine: new THREE.MeshStandardMaterial({ color: '#0ea5e9', metalness: 0.7, roughness: 0.2 }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((state, delta) => {
+    if (!ref.current) return;
+    const s = THREE.MathUtils.damp(ref.current.scale.x, active ? 0.68 : 0, 7, delta);
+    ref.current.scale.setScalar(s);
+    ref.current.visible = s > 0.01;
+    if (ref.current.visible) ref.current.rotation.y = Math.sin(state.clock.elapsedTime * 0.5) * 0.2;
+  });
+
   return (
-    <group scale={scale} ref={ref} rotation={[0.6, 0, 0]}>
-      <Box args={[3, 0.1, 3]} material={new THREE.MeshPhysicalMaterial({ color: "#020617", metalness: 0.9, roughness: 0.2 })} />
-      <Box args={[1.5, 0.12, 1.5]} material={new THREE.MeshStandardMaterial({ color: "#0f172a" })} />
-      <Box args={[1.2, 0.14, 1.2]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#4f46e5", emissiveIntensity: 3, wireframe: true })} />
-      <Sparkles count={60} scale={2.5} size={2} color="#00f0ff" position={[0, 0.5, 0]} />
+    <group scale={0} ref={ref} rotation={[0.4, 0, 0]}>
+      <Box args={[1.8, 0.05, 2.4]} position={[-0.9, 0, 0]} rotation={[0, 0, 0.1]} material={mats.cover} />
+      <Box args={[1.8, 0.05, 2.4]} position={[0.9, 0, 0]} rotation={[0, 0, -0.1]} material={mats.cover} />
+      <Box args={[1.7, 0.1, 2.3]} position={[-0.85, 0.1, 0]} rotation={[0, 0, 0.1]} material={mats.pages} />
+      <Box args={[1.7, 0.1, 2.3]} position={[0.85, 0.1, 0]} rotation={[0, 0, -0.1]} material={mats.pages} />
+      <Cylinder args={[0.15, 0.15, 2.4, 14]} rotation={[Math.PI / 2, 0, 0]} position={[0, -0.05, 0]} material={mats.spine} />
     </group>
   );
 }
 
-function QuantumPortal({ scale }: { scale: number }) {
+function CPUMicrochip({ active }: { active: boolean }) {
   const ref = useRef<THREE.Group>(null);
-  useFrame((state) => { 
-    if (ref.current) {
+  const mats = useMemo(() => ({
+    pcb: new THREE.MeshStandardMaterial({ color: '#020617', metalness: 0.9, roughness: 0.2 }),
+    die: new THREE.MeshStandardMaterial({ color: '#0f172a', metalness: 0.7, roughness: 0.3 }),
+    grid: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#4f46e5', emissiveIntensity: 3, wireframe: true }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((state, delta) => {
+    if (!ref.current) return;
+    const s = THREE.MathUtils.damp(ref.current.scale.x, active ? 0.68 : 0, 7, delta);
+    ref.current.scale.setScalar(s);
+    ref.current.visible = s > 0.01;
+    if (ref.current.visible) ref.current.rotation.y = state.clock.elapsedTime * 0.2;
+  });
+
+  return (
+    <group scale={0} ref={ref} rotation={[0.6, 0, 0]}>
+      <Box args={[3, 0.1, 3]} material={mats.pcb} />
+      <Box args={[1.5, 0.12, 1.5]} material={mats.die} />
+      <Box args={[1.2, 0.14, 1.2]} material={mats.grid} />
+      {active && <Sparkles count={40} scale={2.5} size={2} color="#00f0ff" position={[0, 0.5, 0]} />}
+    </group>
+  );
+}
+
+function QuantumPortal({ active }: { active: boolean }) {
+  const ref = useRef<THREE.Group>(null);
+  const mats = useMemo(() => ({
+    knot: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#a855f7', emissiveIntensity: 1.5, wireframe: true }),
+    core: new THREE.MeshStandardMaterial({ color: '#000000', emissive: '#00f0ff', emissiveIntensity: 3, wireframe: true }),
+  }), []);
+
+  useEffect(() => () => { Object.values(mats).forEach(m => m.dispose()); }, [mats]);
+
+  useFrame((state, delta) => {
+    if (!ref.current) return;
+    const s = THREE.MathUtils.damp(ref.current.scale.x, active ? 0.68 : 0, 7, delta);
+    ref.current.scale.setScalar(s);
+    ref.current.visible = s > 0.01;
+    if (ref.current.visible) {
       ref.current.rotation.x = state.clock.elapsedTime * 0.3;
       ref.current.rotation.y = state.clock.elapsedTime * 0.4;
     }
   });
+
   return (
-    <group scale={scale} ref={ref}>
-      <TorusKnot args={[1, 0.3, 64, 16]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#a855f7", emissiveIntensity: 1.5, wireframe: true })} />
-      <Sphere args={[0.6, 32, 32]} material={new THREE.MeshStandardMaterial({ color: "#000", emissive: "#00f0ff", emissiveIntensity: 3, wireframe: true })} />
-      <Sparkles count={100} scale={4} size={3} color="#a855f7" />
+    <group scale={0} ref={ref}>
+      <TorusKnot args={[1, 0.3, 48, 12]} material={mats.knot} />
+      <Sphere args={[0.6, 20, 20]} material={mats.core} />
+      {active && <Sparkles count={55} scale={4} size={2.5} color="#a855f7" />}
     </group>
   );
 }
 
 // ==========================================
-// 2. THEME ENGINE & LIGHTING
+// 2. THEME ENGINE & LIGHTING (ZERO PER-FRAME ALLOCATIONS)
 // ==========================================
+const LIGHT_BG_COLOR = new THREE.Color('#f8fafc');
+const DARK_BG_COLOR = new THREE.Color('#01030a');
 
 function SceneLighting({ isLight }: { isLight: boolean }) {
   useFrame((state, delta) => {
-    const targetBg = new THREE.Color(isLight ? '#f8fafc' : '#01030a');
+    const targetBg = isLight ? LIGHT_BG_COLOR : DARK_BG_COLOR;
     if (state.scene.background instanceof THREE.Color) {
-      state.scene.background.lerp(targetBg, 4 * delta);
+      state.scene.background.lerp(targetBg, Math.min(1, 4 * delta));
     }
   });
 
   return (
     <>
-      <ambientLight intensity={isLight ? 0.8 : 0.2} />
+      <ambientLight intensity={isLight ? 0.8 : 0.25} />
       <directionalLight position={[5, 10, 5]} intensity={isLight ? 2 : 4} color={isLight ? "#3b82f6" : "#00f0ff"} />
       <directionalLight position={[-5, -10, -5]} intensity={2} color={isLight ? "#94a3b8" : "#4f46e5"} />
     </>
   );
 }
 
-function SystemEngine({ scrollData }: { scrollData: { section: number, velocity: number } }) {
+function SystemEngine({
+  scrollRef,
+  activeSection,
+}: {
+  scrollRef: MutableRefObject<{ section: number; velocity: number }>;
+  activeSection: number;
+}) {
   const engineGroup = useRef<THREE.Group>(null);
   const liquidRef = useRef<THREE.Mesh>(null);
   const [idleState, setIdleState] = useState(0);
-  
+
   useEffect(() => {
-    let interval: NodeJS.Timeout;
-    if (scrollData.section === 0) {
-      interval = setInterval(() => setIdleState(prev => (prev + 1) % 3), 4000);
-    }
+    if (activeSection !== 0) return;
+    const interval = setInterval(() => setIdleState(prev => (prev + 1) % 3), 4000);
     return () => clearInterval(interval);
-  }, [scrollData.section]);
+  }, [activeSection]);
 
   useFrame((state, delta) => {
+    const { section, velocity } = scrollRef.current;
+    // Decay scroll velocity smoothly to 0 so liquid settles when scrolling stops
+    scrollRef.current.velocity = THREE.MathUtils.damp(velocity, 0, 8, delta);
+    const isScrolling = Math.abs(scrollRef.current.velocity) > 6;
+
     if (engineGroup.current) {
-      const targetY = scrollData.section === 0 ? 0.8 : 0;
+      const targetY = section === 0 ? 0.8 : 0;
       let targetX = 0;
-      if (scrollData.section === 1) targetX = -2.5;
-      if (scrollData.section === 2) targetX = 2.5;
-      if (scrollData.section === 3) targetX = -2.5;
-      
-      const smoothSpeed = 4.0; 
+      if (section === 1) targetX = -2.5;
+      if (section === 2) targetX = 2.5;
+      if (section === 3) targetX = -2.5;
+
+      const smoothSpeed = 4.0;
       engineGroup.current.position.y = THREE.MathUtils.damp(engineGroup.current.position.y, targetY, smoothSpeed, delta);
       engineGroup.current.position.x = THREE.MathUtils.damp(engineGroup.current.position.x, targetX, smoothSpeed, delta);
 
@@ -170,41 +268,27 @@ function SystemEngine({ scrollData }: { scrollData: { section: number, velocity:
     }
 
     if (liquidRef.current) {
-      const isScrolling = Math.abs(scrollData.velocity) > 5;
-      const targetStretchY = isScrolling ? 2.5 + Math.abs(scrollData.velocity * 0.08) : 1;
-      liquidRef.current.scale.y = THREE.MathUtils.damp(liquidRef.current.scale.y, targetStretchY, 5, delta);
+      const targetScale = isScrolling ? 1.02 : 0;
+      const s = THREE.MathUtils.damp(liquidRef.current.scale.x, targetScale, 6, delta);
+      const targetStretchY = isScrolling ? s * (1.8 + Math.min(1.5, Math.abs(scrollRef.current.velocity * 0.04))) : s;
+      liquidRef.current.scale.set(s, targetStretchY, s);
+      liquidRef.current.visible = s > 0.01;
     }
   });
-
-  const isScrolling = Math.abs(scrollData.velocity) > 5;
-  const isIdle = scrollData.section === 0 && !isScrolling;
-  
-  const baseScale = 8.5; 
-  const transitionSpeed = 0.08; 
-
-  const s0 = THREE.MathUtils.lerp(0, isIdle && idleState === 0 ? baseScale : 0, transitionSpeed);
-  const s1 = THREE.MathUtils.lerp(0, isIdle && idleState === 1 ? baseScale : 0, transitionSpeed);
-  const s2 = THREE.MathUtils.lerp(0, isIdle && idleState === 2 ? baseScale : 0, transitionSpeed);
-  
-  const researchScale = THREE.MathUtils.lerp(0, scrollData.section === 1 && !isScrolling ? baseScale : 0, transitionSpeed);
-  const projectScale = THREE.MathUtils.lerp(0, scrollData.section === 2 && !isScrolling ? baseScale : 0, transitionSpeed);
-  const contactScale = THREE.MathUtils.lerp(0, scrollData.section === 3 && !isScrolling ? baseScale : 0, transitionSpeed); 
-
-  const liquidScale = THREE.MathUtils.lerp(0, isScrolling ? baseScale * 1.5 : 0, transitionSpeed);
 
   return (
     <PresentationControls global config={{ mass: 2, tension: 300 }} snap={{ mass: 4, tension: 800 }} rotation={[0, 0, 0]} polar={[-0.4, 0.4]} azimuth={[-1, 1]}>
       <group ref={engineGroup}>
-        <mesh ref={liquidRef} scale={liquidScale} position={[0, isScrolling ? 0 : 0.5, 0]}>
-          <sphereGeometry args={[1, 48, 48]} />
-          <MeshDistortMaterial color="#000" emissive="#0ea5e9" emissiveIntensity={3} distort={0.8} speed={5} wireframe={true} />
+        <mesh ref={liquidRef} scale={0} visible={false} position={[0, 0.25, 0]}>
+          <sphereGeometry args={[1, 32, 32]} />
+          <MeshDistortMaterial color="#000" emissive="#0ea5e9" emissiveIntensity={3} distort={0.7} speed={4} wireframe={true} />
         </mesh>
-        <DigitalLaptop scale={s0} />
-        <DigitalFlask scale={s1} />
-        <DataHelix scale={s2} />
-        <DigitalLedgerBook scale={researchScale} />
-        <CPUMicrochip scale={projectScale} />
-        <QuantumPortal scale={contactScale} />
+        <DigitalLaptop active={activeSection === 0 && idleState === 0} />
+        <DigitalFlask active={activeSection === 0 && idleState === 1} />
+        <DataHelix active={activeSection === 0 && idleState === 2} />
+        <DigitalLedgerBook active={activeSection === 1} />
+        <CPUMicrochip active={activeSection === 2} />
+        <QuantumPortal active={activeSection === 3} />
       </group>
     </PresentationControls>
   );
@@ -215,24 +299,23 @@ function SystemEngine({ scrollData }: { scrollData: { section: number, velocity:
 // ==========================================
 
 export default function WelcomePage() {
-  const router = useRouter(); 
-  const [scrollData, setScrollData] = useState({ section: 0, velocity: 0 });
+  const router = useRouter();
+  const [activeSection, setActiveSection] = useState(0);
+  const scrollRef = useRef({ section: 0, velocity: 0 });
   const { isLightMode, toggleTheme } = useTheme();
   const lastScrollY = useRef(0);
 
   // 🔹 DYNAMIC AUTHENTICATION & USER STATE
   const [hasToken, setHasToken] = useState(false);
-  const [userData, setUserData] = useState<any>(null); // Added state to hold DB profile info
+  const [viewerRole, setViewerRole] = useState<UserRole>('guest');
+  const [userData, setUserData] = useState<any>(null);
   const [isProfileHovered, setIsProfileHovered] = useState(false);
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
 
-  const [isSystemBooting, setIsSystemBooting] = useState(false); 
-  
+  const [isSystemBooting, setIsSystemBooting] = useState(false);
+
   useEffect(() => {
-    const token = localStorage.getItem('matrix_token');
+    const token = getToken();
     if (token) {
-      setHasToken(true);
-      // 🔥 Fetch User Profile Data on Load
       const fetchUserData = async () => {
         try {
           const res = await fetch(`${API_URL}/api/auth/me`, {
@@ -241,42 +324,38 @@ export default function WelcomePage() {
           if (res.ok) {
             const result = await res.json();
             setUserData(result.data);
+            setHasToken(true);
+            setViewerRole(result.data?.role === 'admin' ? 'admin' : 'user');
           } else {
+            setHasToken(false);
+            setViewerRole('guest');
             const role = localStorage.getItem('userRole');
             if (role !== 'admin') {
-              setHasToken(false);
               localStorage.removeItem('matrix_token');
             }
           }
         } catch (err) {
           console.error("Failed to fetch user matrix data", err);
+          setHasToken(false);
+          setViewerRole('guest');
         }
       };
       fetchUserData();
     } else {
       setHasToken(false);
+      setViewerRole('guest');
     }
 
     // Boot Logic
     const hasBooted = sessionStorage.getItem('csxpedia_booted');
     if (!hasBooted) {
-      setIsSystemBooting(true); 
+      setIsSystemBooting(true);
       const failsafe = setTimeout(() => {
         setIsSystemBooting(false);
         sessionStorage.setItem('csxpedia_booted', 'true');
-      }, 5500); 
+      }, 5500);
       return () => clearTimeout(failsafe);
     }
-  }, []);
-
-  useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({ time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }), date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) });
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   const handleBootComplete = () => {
@@ -288,6 +367,7 @@ export default function WelcomePage() {
     await handleSafeAdminLogout(() => {
       localStorage.removeItem('userRole');
       setHasToken(false);
+      setViewerRole('guest');
       setUserData(null);
       router.push('/auth');
     });
@@ -296,13 +376,16 @@ export default function WelcomePage() {
   useEffect(() => {
     const handleScroll = () => {
       const currentScroll = window.scrollY;
-      const windowHeight = window.innerHeight;
-      const section = Math.round(currentScroll / windowHeight);
+      const windowHeight = window.innerHeight || 1;
+      const section = Math.min(3, Math.max(0, Math.round(currentScroll / windowHeight)));
       const velocity = currentScroll - lastScrollY.current;
-      setScrollData({ section, velocity });
+      scrollRef.current.section = section;
+      scrollRef.current.velocity = velocity;
       lastScrollY.current = currentScroll;
+      // Only trigger React state update when crossing into a new section (0..3), NOT on every scroll pixel!
+      setActiveSection(prev => (prev === section ? prev : section));
     };
-    window.addEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
@@ -333,9 +416,7 @@ export default function WelcomePage() {
           <div className="flex items-center space-x-4 pointer-events-auto">
             <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
               <div className={`flex items-center space-x-4 px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassBg}`}>
-                <span className={`font-mono text-xs tracking-widest hidden sm:block transition-colors duration-500 text-cyan-400`}>
-                  {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-                </span>
+                <LiveClock className="text-xs tracking-widest hidden sm:block transition-colors duration-500 text-cyan-400" separatorClassName={textSecondary} />
                 <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
                 <div className="flex items-center space-x-3 group">
                   
@@ -383,15 +464,15 @@ export default function WelcomePage() {
       </div>
 
       <div className={`fixed inset-0 z-0 pointer-events-none transition-all duration-1000`}>
-        <Canvas camera={{ position: [0, 0, 7], fov: 45 }} dpr={[1, 1.5]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
+        <Canvas camera={{ position: [0, 0, 7], fov: 45 }} dpr={[1, 1.25]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
           <color attach="background" args={['#01030a']} />
           <SceneLighting isLight={isLightMode} />
-          <Sparkles count={150} scale={20} size={1.5} speed={0.4} opacity={isLightMode ? 0.2 : 0.6} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
-          <Float speed={2} rotationIntensity={0.1} floatIntensity={0.3}>
-            <SystemEngine scrollData={scrollData} />
+          <Sparkles count={90} scale={20} size={1.5} speed={0.35} opacity={isLightMode ? 0.2 : 0.6} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
+          <Float speed={1.8} rotationIntensity={0.1} floatIntensity={0.3}>
+            <SystemEngine scrollRef={scrollRef} activeSection={activeSection} />
           </Float>
-          <EffectComposer>
-            <Bloom luminanceThreshold={isLightMode ? 0.8 : 0.1} mipmapBlur intensity={isLightMode ? 1.0 : 3} radius={0.9} />
+          <EffectComposer multisampling={0}>
+            <Bloom luminanceThreshold={isLightMode ? 0.8 : 0.15} mipmapBlur levels={4} intensity={isLightMode ? 0.9 : 2.2} radius={0.7} />
           </EffectComposer>
         </Canvas>
       </div>
@@ -460,9 +541,9 @@ export default function WelcomePage() {
       </div>
 
       <div className="pointer-events-auto relative z-20">
-        <Footer isLight={isLightMode} currentRole={hasToken ? "user" : "guest"} />
+        <Footer isLight={isLightMode} currentRole={viewerRole} />
       </div>
-      <BottomNav currentRole={hasToken ? "user" : "guest"} />
+      <BottomNav currentRole={viewerRole} />
     </main>
   );
 }

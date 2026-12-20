@@ -103,6 +103,8 @@ export const handleSafeAdminLogout = async (onSuccess: () => void): Promise<bool
     localStorage.removeItem('userRole');
     localStorage.removeItem('matrix_admin_vault');
     document.cookie = 'matrix_admin_vault=; path=/; max-age=0';
+    // Broadcast session teardown so protocol caches & guards reset cleanly
+    window.dispatchEvent(new Event('matrix_auth_changed'));
   }
   
   onSuccess();

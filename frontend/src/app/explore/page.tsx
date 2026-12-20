@@ -1,16 +1,15 @@
 "use client";
-import { API_URL } from '@/lib/api';
+import { API_URL, getToken } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence, useScroll, useTransform } from 'framer-motion';
-import { Search, Filter, Star, Eye, Clock, Database, Code2, Cpu, Hexagon, Lock, Compass, X, Loader2, ArrowUpRight } from 'lucide-react';
+import { Search, Filter, Star, Eye, Clock, Database, Code2, Hexagon, Lock, Compass, X, Loader2, ArrowUpRight, ShieldAlert, KeyRound } from 'lucide-react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, Sparkles, Box, Icosahedron, MeshTransmissionMaterial, OrbitControls, Text } from '@react-three/drei';
-import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import { Float, Sparkles, Box, Icosahedron, OrbitControls, Text } from '@react-three/drei';
 import * as THREE from 'three';
 
-import BottomNav from '@/components/BottomNav';
+import BottomNav, { type UserRole } from '@/components/BottomNav';
 import CustomCursor from '@/components/CustomCursor';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
@@ -67,38 +66,66 @@ function MagneticWrapper({ children }: { children: React.ReactNode }) {
 }
 
 // ==========================================
-// 3. EXPLORABLE 3D BACKGROUND
+// 3. EXPLORABLE 3D BACKGROUND (MEMOIZED — ZERO LEAK / ZERO JANK)
 // ==========================================
+const STATIC_CUBE_POSITIONS: [number, number, number][] = [
+  [-6.2, 3.8, -2.5], [5.4, -3.1, 1.8], [-3.8, -4.2, -1.2], [7.1, 2.5, -3.4],
+  [-7.5, -1.4, 2.6], [2.4, 4.9, 1.2], [-1.9, -2.6, 3.8], [4.6, 1.2, -4.1],
+  [-5.1, 2.2, 3.1], [6.2, -4.4, -1.8], [0.8, 3.3, -3.6], [-4.3, -0.8, -4.2],
+  [3.5, -1.9, 3.4], [-2.2, 4.6, -0.9],
+];
+
 function DataConstellation({ isLight, exploreMode }: { isLight: boolean, exploreMode: boolean }) {
   const gridRef = useRef<THREE.Group>(null);
-  
-  useFrame((state, delta) => {
+
+  const wireMaterial = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: isLight ? '#94a3b8' : '#0ea5e9',
+        wireframe: true,
+        transparent: true,
+        opacity: isLight ? 0.07 : 0.05,
+      }),
+    [isLight]
+  );
+
+  useEffect(() => {
+    return () => {
+      wireMaterial.dispose();
+    };
+  }, [wireMaterial]);
+
+  useFrame((_, delta) => {
     if (gridRef.current && !exploreMode) {
-      gridRef.current.rotation.y += delta * 0.02; 
+      gridRef.current.rotation.y += delta * 0.02;
     }
   });
 
   return (
     <>
-      <OrbitControls 
-        enableZoom={exploreMode} 
-        enablePan={exploreMode} 
-        enableRotate={true} 
-        maxDistance={25} minDistance={2} dampingFactor={0.03} enableDamping={true} zoomSpeed={0.8}
+      <OrbitControls
+        enableZoom={exploreMode}
+        enablePan={exploreMode}
+        enableRotate={true}
+        maxDistance={25}
+        minDistance={2}
+        dampingFactor={0.04}
+        enableDamping={true}
+        zoomSpeed={0.8}
       />
-      
+
       <group ref={gridRef} position={[0, 0, -4]}>
-        <Icosahedron args={[10, 2]} material={new THREE.MeshBasicMaterial({ color: isLight ? "#94a3b8" : "#0ea5e9", wireframe: true, transparent: true, opacity: isLight ? 0.06 : 0.04 })} />
-        
-        {Array.from({ length: 14 }).map((_, i) => (
-          <Float key={i} speed={1.5} rotationIntensity={0.6} floatIntensity={1.2} position={[(Math.random() - 0.5) * 18, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 10]}>
+        <Icosahedron args={[10, 2]} material={wireMaterial} />
+
+        {STATIC_CUBE_POSITIONS.map((pos, i) => (
+          <Float key={i} speed={1.3} rotationIntensity={0.5} floatIntensity={1.0} position={pos}>
             <Box args={[0.22, 0.22, 0.22]}>
-              <meshPhysicalMaterial
-                color={isLight ? "#0284c7" : "#00f0ff"}
-                roughness={0.2}
+              <meshStandardMaterial
+                color={isLight ? '#0284c7' : '#00f0ff'}
+                roughness={0.25}
                 metalness={0.8}
-                emissive={isLight ? "#0284c7" : "#00f0ff"}
-                emissiveIntensity={0.3}
+                emissive={isLight ? '#0284c7' : '#00f0ff'}
+                emissiveIntensity={0.45}
                 wireframe={i % 2 === 0}
               />
             </Box>
@@ -106,8 +133,8 @@ function DataConstellation({ isLight, exploreMode }: { isLight: boolean, explore
         ))}
 
         {HIDDEN_NODES.map((node, i) => (
-          <Float key={`txt-${i}`} speed={1.5} floatIntensity={1} position={node.pos}>
-            <Text fontSize={0.4} color={isLight ? "#2563eb" : "#22d3ee"} anchorX="center" anchorY="middle" material-transparent={true} material-opacity={isLight ? 0.4 : 0.6}>
+          <Float key={`txt-${i}`} speed={1.2} floatIntensity={0.8} position={node.pos}>
+            <Text fontSize={0.4} color={isLight ? '#2563eb' : '#22d3ee'} anchorX="center" anchorY="middle" material-transparent={true} material-opacity={isLight ? 0.45 : 0.65}>
               {node.text}
             </Text>
           </Float>
@@ -131,10 +158,60 @@ export default function ExplorePage() {
 
   const [realData, setRealData] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [viewerRole, setViewerRole] = useState<UserRole>('guest');
+  const [selectedPreview, setSelectedPreview] = useState<any | null>(null);
 
   const { scrollYProgress, scrollY } = useScroll();
   const headerY = useTransform(scrollY, [0, 500], [0, -100]);
   const headerOpacity = useTransform(scrollY, [0, 300], [1, 0.2]);
+
+  // Verify real viewer session (never trust localStorage role alone)
+  useEffect(() => {
+    const verifyViewer = async () => {
+      const token = getToken();
+      if (!token) {
+        setViewerRole('guest');
+        return;
+      }
+      try {
+        const res = await fetch(`${API_URL}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          const role = json?.data?.role === 'admin' ? 'admin' : 'user';
+          setViewerRole(role);
+        } else {
+          setViewerRole('guest');
+        }
+      } catch {
+        setViewerRole('guest');
+      }
+    };
+    verifyViewer();
+  }, []);
+
+  // Dismiss preview modal with Escape key
+  useEffect(() => {
+    if (!selectedPreview) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedPreview(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedPreview]);
+
+  const handleCardSelect = (item: any) => {
+    if (viewerRole === 'guest') {
+      // Guest security policy: guests can ONLY view the safe preview of that specific card,
+      // never fetching or navigating into full /research or /projects windows.
+      setSelectedPreview(item);
+      return;
+    }
+    if (item.href) {
+      router.push(item.href);
+    }
+  };
 
   // ==========================================
   // LIVE DATA HYDRATION
@@ -188,7 +265,8 @@ export default function ExplorePage() {
                 rating: String(adv.metadata?.explorerRating || '4.9'),
                 views: String(adv.metadata?.explorerViews || '12.0k'),
                 date: new Date(p.createdAt).toLocaleDateString(),
-                preview: stripMarkdown(p.content).substring(0, 130) + '...',
+                preview: stripMarkdown(p.content).substring(0, 175) + (stripMarkdown(p.content).length > 175 ? '...' : ''),
+                tags: Array.isArray(adv.metadata?.topics) ? adv.metadata.topics.slice(0, 4) : [],
                 status: 'Active',
                 icon: Database,
                 file: `research_${p.id.substring(0, 4)}.md`,
@@ -213,7 +291,9 @@ export default function ExplorePage() {
                 rating: String(radv.explorerRating || '4.9'),
                 views: String(radv.explorerViews || '15.0k'),
                 date: new Date(dateSrc).toLocaleDateString(),
-                preview: stripMarkdown(r.releaseNotes).substring(0, 130) + '...',
+                preview: stripMarkdown(r.releaseNotes).substring(0, 175) + (stripMarkdown(r.releaseNotes).length > 175 ? '...' : ''),
+                tags: Array.isArray(radv.techStack) ? radv.techStack.slice(0, 5) : [],
+                version: r.version,
                 status: 'Active',
                 icon: Hexagon,
                 file: `v${r.version}.sys`,
@@ -244,7 +324,8 @@ export default function ExplorePage() {
                 rating: String(adv.metadata?.explorerRating || '4.9'),
                 views: String(adv.metadata?.explorerViews || '12.0k'),
                 date: new Date(p.createdAt).toLocaleDateString(),
-                preview: stripMarkdown(p.content).substring(0, 130) + '...',
+                preview: stripMarkdown(p.content).substring(0, 175) + (stripMarkdown(p.content).length > 175 ? '...' : ''),
+                tags: Array.isArray(adv.metadata?.topics) ? adv.metadata.topics.slice(0, 4) : [],
                 status: 'Active',
                 icon: Database,
                 file: `research_${p.id.substring(0, 4)}.md`,
@@ -270,7 +351,9 @@ export default function ExplorePage() {
                 rating: String(radv.explorerRating || '4.9'),
                 views: String(radv.explorerViews || '15.0k'),
                 date: new Date(dateSrc).toLocaleDateString(),
-                preview: stripMarkdown(r.releaseNotes).substring(0, 130) + '...',
+                preview: stripMarkdown(r.releaseNotes).substring(0, 175) + (stripMarkdown(r.releaseNotes).length > 175 ? '...' : ''),
+                tags: Array.isArray(radv.techStack) ? radv.techStack.slice(0, 5) : [],
+                version: r.version,
                 status: 'Active',
                 icon: Hexagon,
                 file: `v${r.version}.sys`,
@@ -293,9 +376,9 @@ export default function ExplorePage() {
   }, []);
 
   useEffect(() => {
-    document.body.style.overflow = exploreMode ? 'hidden' : 'auto';
+    document.body.style.overflow = exploreMode || selectedPreview ? 'hidden' : 'auto';
     return () => { document.body.style.overflow = 'auto'; };
-  }, [exploreMode]);
+  }, [exploreMode, selectedPreview]);
 
   const bgCol = isLightMode ? 'bg-[#f8fafc]' : 'bg-[#01030a]';
   const textPrimary = isLightMode ? "text-slate-900" : "text-white";
@@ -334,17 +417,14 @@ export default function ExplorePage() {
 
       <motion.div style={{ scaleX: scrollYProgress }} className={`fixed top-0 left-0 right-0 h-1 origin-left z-[100] ${isLightMode ? 'bg-blue-600 shadow-[0_0_10px_#2563eb]' : 'bg-cyan-400 shadow-[0_0_15px_#22d3ee]'}`} />
 
-      {/* 3D CANVAS (HIGH-PERFORMANCE COMPOSITOR) */}
+      {/* 3D CANVAS (HIGH-PERFORMANCE COMPOSITOR — NO HEAVY POST-PROCESS LAG) */}
       <div className="fixed inset-0 z-0 pointer-events-auto">
-        <Canvas camera={{ position: [0, 0, 12], fov: 45 }} dpr={[1, 1.5]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
+        <Canvas camera={{ position: [0, 0, 12], fov: 45 }} dpr={[1, 1.25]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
           <color attach="background" args={[isLightMode ? '#f8fafc' : '#01030a']} />
-          <ambientLight intensity={isLightMode ? 0.7 : 0.25} />
-          <directionalLight position={[6, 12, 6]} intensity={isLightMode ? 2 : 4} color={isLightMode ? "#2563eb" : "#00f0ff"} />
-          <Sparkles count={120} scale={25} size={1.5} speed={0.2} opacity={isLightMode ? 0.3 : 0.5} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
+          <ambientLight intensity={isLightMode ? 0.75 : 0.35} />
+          <directionalLight position={[6, 12, 6]} intensity={isLightMode ? 2 : 3.5} color={isLightMode ? "#2563eb" : "#00f0ff"} />
+          <Sparkles count={70} scale={25} size={1.5} speed={0.2} opacity={isLightMode ? 0.3 : 0.5} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
           <DataConstellation isLight={isLightMode} exploreMode={exploreMode} />
-          <EffectComposer>
-            <Bloom luminanceThreshold={isLightMode ? 0.8 : 0.15} mipmapBlur intensity={isLightMode ? 0.8 : 1.8} radius={0.8} />
-          </EffectComposer>
         </Canvas>
       </div>
 
@@ -358,10 +438,10 @@ export default function ExplorePage() {
         )}
       </AnimatePresence>
 
-      <motion.div 
-        animate={{ opacity: exploreMode ? 0 : 1, filter: exploreMode ? "blur(20px)" : "blur(0px)" }} 
-        style={{ pointerEvents: exploreMode ? "none" : "auto" }} 
-        transition={{ duration: 0.8, ease: "easeInOut" }}
+      <motion.div
+        animate={{ opacity: exploreMode ? 0 : 1, scale: exploreMode ? 0.98 : 1 }}
+        style={{ pointerEvents: exploreMode ? "none" : "auto" }}
+        transition={{ duration: 0.45, ease: [0.23, 1, 0.32, 1] }}
       >
         <div className="relative z-10 max-w-7xl mx-auto px-6 md:px-12 pt-32">
           
@@ -423,29 +503,26 @@ export default function ExplorePage() {
             })}
           </motion.div>
 
-          <motion.div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            <AnimatePresence mode="popLayout">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
               {isLoading ? (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="col-span-full py-24 flex flex-col items-center justify-center">
+                <div className="col-span-full py-24 flex flex-col items-center justify-center">
                   <Loader2 size={48} className="text-cyan-500 animate-spin mb-4" />
                   <p className={`text-sm tracking-widest font-mono animate-pulse ${textSecondary}`}>SYNCHRONIZING WITH DATA CORES...</p>
-                </motion.div>
+                </div>
               ) : filteredData.length > 0 ? filteredData.map((item, index) => (
                 <motion.div
-                  layout
-                  role="link"
+                  role="button"
                   tabIndex={0}
-                  onClick={() => item.href && router.push(item.href)}
-                  onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && item.href) { e.preventDefault(); router.push(item.href); } }}
-                  initial={{ opacity: 0, y: 32, scale: 0.96 }}
-                  whileInView={{ opacity: 1, y: 0, scale: 1 }}
+                  onClick={() => handleCardSelect(item)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleCardSelect(item); } }}
+                  initial={{ opacity: 0, y: 24 }}
+                  whileInView={{ opacity: 1, y: 0 }}
                   viewport={{ once: true, margin: "-40px" }}
-                  exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
                   whileHover={{ y: -6, scale: 1.015 }}
                   whileTap={{ scale: 0.985 }}
-                  transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1], delay: Math.min(index, 8) * 0.035 }}
+                  transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1], delay: Math.min(index % 6, 5) * 0.03 }}
                   key={item.id}
-                  className={`group relative flex flex-col p-6 rounded-2xl backdrop-blur-2xl border transition-colors duration-300 overflow-hidden cursor-pointer hover:border-cyan-400/50 ${cardBg}`}
+                  className={`group relative flex flex-col p-6 rounded-2xl backdrop-blur-md border transition-colors duration-200 overflow-hidden cursor-pointer hover:border-cyan-400/50 ${cardBg}`}
                 >
                   <div className={`flex items-center justify-between pb-4 mb-5 border-b ${borderTheme} opacity-80`}>
                     <div className="flex space-x-1.5">
@@ -484,28 +561,164 @@ export default function ExplorePage() {
                           <span className={`flex items-center space-x-1 font-mono tabular-nums text-[11px] ${textSecondary}`}>
                             <Clock size={12} /><span>{item.date}</span>
                           </span>
-                          <ArrowUpRight size={15} className={`transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accentText}`} />
+                          {viewerRole === 'guest' ? (
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[9px] font-mono font-bold uppercase tracking-wider border ${isLightMode ? 'bg-amber-50 border-amber-300 text-amber-700' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                              <Lock size={10} /> Preview
+                            </span>
+                          ) : (
+                            <ArrowUpRight size={15} className={`transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 ${accentText}`} />
+                          )}
                         </div>
                       </div>
                     </div>
                   </div>
                 </motion.div>
               )) : (
-                <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="col-span-full py-24 text-center border border-dashed border-slate-800 rounded-3xl backdrop-blur-sm">
+                <div className="col-span-full py-24 text-center border border-dashed border-slate-800 rounded-3xl backdrop-blur-sm">
                   <p className={`text-base tracking-widest font-mono ${textSecondary}`}>[!] MATRIX IS EMPTY. NO ACTIVE DATA PIPELINES FOUND.</p>
-                </motion.div>
+                </div>
               )}
-            </AnimatePresence>
-          </motion.div>
+          </div>
         </div>
 
         <div className="mt-36 relative z-10">
-          <Footer isLight={isLightMode} />
+          <Footer isLight={isLightMode} currentRole={viewerRole} />
         </div>
       </motion.div>
 
+      {/* GUEST CARD PREVIEW MODAL (SAFE PREVIEW ONLY — BLOCKS FULL RESEARCH/PROJECT WINDOWS) */}
+      <AnimatePresence>
+        {selectedPreview && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSelectedPreview(null)}
+            className="fixed inset-0 z-[500] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 pointer-events-auto"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="preview-modal-title"
+              initial={{ opacity: 0, scale: 0.94, y: 16 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 16 }}
+              transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className={`relative w-full max-w-2xl rounded-3xl border p-6 sm:p-8 shadow-2xl overflow-hidden ${
+                isLightMode
+                  ? 'bg-white border-slate-200 text-slate-900'
+                  : 'bg-[#030b1a] border-cyan-500/30 text-white shadow-[0_0_60px_rgba(34,211,238,0.18)]'
+              }`}
+            >
+              <div className="flex items-center justify-between pb-4 mb-6 border-b border-slate-700/30">
+                <div className="flex items-center gap-2.5">
+                  <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest border ${
+                    isLightMode ? 'bg-blue-50 border-blue-200 text-blue-700' : 'bg-cyan-500/10 border-cyan-500/30 text-cyan-300'
+                  }`}>
+                    {selectedPreview.category} // {selectedPreview.type}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">{selectedPreview.file}</span>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close card preview"
+                  onClick={() => setSelectedPreview(null)}
+                  className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                    isLightMode ? 'border-slate-200 text-slate-600 hover:bg-slate-100' : 'border-white/10 text-slate-400 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <h2 id="preview-modal-title" className={`text-2xl sm:text-3xl font-black tracking-tight mb-4 text-balance ${textPrimary}`}>
+                {selectedPreview.title}
+              </h2>
+
+              <div className="flex flex-wrap items-center gap-4 mb-6 font-mono text-xs tabular-nums">
+                <span className="flex items-center gap-1.5 text-amber-500 font-bold">
+                  <Star size={14} className="fill-current" /> {selectedPreview.rating}
+                </span>
+                <span className={`flex items-center gap-1.5 ${textSecondary}`}>
+                  <Eye size={14} /> {selectedPreview.views} views
+                </span>
+                <span className={`flex items-center gap-1.5 ${textSecondary}`}>
+                  <Clock size={14} /> {selectedPreview.date}
+                </span>
+              </div>
+
+              <div className={`p-5 rounded-2xl border mb-6 ${
+                isLightMode ? 'bg-slate-50 border-slate-200 text-slate-700' : 'bg-black/40 border-white/10 text-slate-300'
+              }`}>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-cyan-500 font-bold mb-2">
+                  Card Preview Excerpt
+                </p>
+                <p className="text-sm leading-relaxed text-pretty">
+                  {selectedPreview.preview}
+                </p>
+              </div>
+
+              {Array.isArray(selectedPreview.tags) && selectedPreview.tags.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-6">
+                  {selectedPreview.tags.map((tag: string, i: number) => (
+                    <span
+                      key={i}
+                      className={`px-3 py-1 rounded-lg text-[10px] font-mono font-bold uppercase tracking-wider border ${
+                        isLightMode ? 'bg-slate-100 border-slate-200 text-slate-700' : 'bg-cyan-950/30 border-cyan-500/20 text-cyan-300'
+                      }`}
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className={`p-4 rounded-2xl border mb-6 flex items-start gap-3 ${
+                isLightMode ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-amber-950/25 border-amber-500/30 text-amber-200'
+              }`}>
+                <ShieldAlert size={18} className="text-amber-500 shrink-0 mt-0.5" />
+                <div className="text-xs leading-relaxed">
+                  <p className="font-mono font-black uppercase tracking-wider text-amber-500 mb-1">
+                    Guest Preview Mode — Full Window Restricted
+                  </p>
+                  <p className="opacity-90">
+                    Guest sessions can only inspect card previews. Authenticate at the Gateway to unlock the full{' '}
+                    {selectedPreview.category === 'Projects' ? 'Project Architecture IDE, source links & changelogs' : 'Research Paper, methodology, figures & PDF export'}.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setSelectedPreview(null)}
+                  className={`w-full sm:w-auto px-5 py-3 rounded-xl border text-xs font-mono font-bold uppercase tracking-widest transition-colors cursor-pointer ${
+                    isLightMode ? 'border-slate-300 text-slate-700 hover:bg-slate-100' : 'border-white/15 text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  Close Preview
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedPreview.href || '/';
+                    setSelectedPreview(null);
+                    router.push(`/auth?redirect=${encodeURIComponent(target)}&reason=auth_required`);
+                  }}
+                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 shadow-[0_0_25px_rgba(34,211,238,0.3)] transition-all cursor-pointer"
+                >
+                  <KeyRound size={15} />
+                  <span>Authenticate to Unlock Window</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <motion.div animate={{ opacity: exploreMode ? 0 : 1, pointerEvents: exploreMode ? "none" : "auto" }}>
-        <BottomNav />
+        <BottomNav currentRole={viewerRole} />
       </motion.div>
     </main>
   );

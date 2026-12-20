@@ -18,6 +18,12 @@ interface CacheEntry<T> {
 }
 const memoryCache = new Map<string, CacheEntry<any>>();
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('matrix_auth_changed', () => {
+    memoryCache.clear();
+  });
+}
+
 export function invalidateProtocolCache(pattern?: string) {
   if (!pattern) {
     memoryCache.clear();
@@ -38,7 +44,10 @@ export async function fetchGraphQL<T = any>(
   variables?: Record<string, any>,
   options: { bypassCache?: boolean; ttlMs?: number } = {}
 ): Promise<T> {
-  const cacheKey = `gql_${query}_${JSON.stringify(variables || {})}`;
+  const token = typeof window !== 'undefined' ? getToken() : null;
+  // Scope SWR cache strictly by auth identity so guest previews & authenticated payloads never cross-pollinate
+  const authScope = token ? `auth_${token.slice(-12)}` : 'guest';
+  const cacheKey = `gql_${authScope}_${query}_${JSON.stringify(variables || {})}`;
   const now = Date.now();
   const ttl = options.ttlMs ?? 30000; // 30s default cache
 
@@ -213,12 +222,16 @@ export async function callSoap(
   </soapenv:Body>
 </soapenv:Envelope>`;
 
+  const token = typeof window !== 'undefined' ? getToken() : null;
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/soap+xml; charset=utf-8',
+    ...getShieldHeaders(),
+  };
+  if (token) headers['Authorization'] = `Bearer ${token}`;
+
   const res = await fetch(`${API_URL}/api/soap/security`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/soap+xml; charset=utf-8',
-      ...getShieldHeaders(),
-    },
+    headers,
     body: envelope,
   });
 

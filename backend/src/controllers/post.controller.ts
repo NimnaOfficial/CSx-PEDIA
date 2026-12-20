@@ -2,7 +2,7 @@ import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import crypto from 'crypto';
 import { catchAsync } from '../utils/catchAsync';
-import { isAdminRequester, sanitizePostForPublic } from '../utils/publicView';
+import { isAdminRequester, isAuthenticatedRequester, sanitizePostForPublic, sanitizePostForGuest } from '../utils/publicView';
 
 const authorSelect = { select: { username: true, fullName: true, profilePic: true } } as const;
 
@@ -92,8 +92,10 @@ export const deletePost = catchAsync(async (req: Request, res: Response) => {
 // ==========================================
 export const getPosts = catchAsync(async (req: Request, res: Response) => {
   const isAdmin = isAdminRequester(req.user);
+  const isAuthed = isAuthenticatedRequester(req.user);
 
   const posts = await prisma.post.findMany({
+    where: isAuthed ? undefined : { published: true },
     orderBy: { createdAt: 'desc' },
     include: {
       author: authorSelect,
@@ -101,12 +103,20 @@ export const getPosts = catchAsync(async (req: Request, res: Response) => {
     },
   });
 
-  // Admins get everything. Everyone else gets published posts in full, drafts only as body-less teasers.
-  const data = isAdmin ? posts : posts.map(sanitizePostForPublic);
+  // Security Tiering:
+  // - Admin: all posts + drafts in full
+  // - Authenticated user: full published posts, body-less draft teasers
+  // - Unauthenticated guest: published card previews ONLY (truncated snippet, no full data)
+  const data = isAdmin
+    ? posts
+    : isAuthed
+      ? posts.map(sanitizePostForPublic)
+      : posts.map(sanitizePostForGuest);
 
   res.status(200).json({
     status: 'success',
     results: data.length,
+    previewOnly: !isAuthed,
     data,
   });
 });

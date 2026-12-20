@@ -21,15 +21,15 @@ const pdfLimiter = rateLimit({
 });
 
 // ==========================================
-// PUBLIC GATEWAY ROUTES (optional auth: admins additionally see drafts)
+// CATALOG PREVIEW (guests receive safe card previews only; users/admins receive full catalog)
 // ==========================================
 router.get('/', optionalAuth, getPosts);
-router.get('/:id', optionalAuth, getSinglePost);
-router.get('/:id/pdf', pdfLimiter, optionalAuth, generateResearchPDF);
 
 // ==========================================
-// USER PROTECTED ROUTES (Level 1 Clearance)
+// USER PROTECTED ROUTES (Level 1 Clearance — guests blocked from full research windows & PDFs)
 // ==========================================
+router.get('/:id', protect, getSinglePost);
+router.get('/:id/pdf', pdfLimiter, protect, generateResearchPDF);
 router.post('/:id/save', protect, toggleSavePost);
 
 // ==========================================

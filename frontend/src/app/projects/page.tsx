@@ -1,16 +1,15 @@
 "use client";
 
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence, useTransform, useMotionValue, useAnimationFrame } from 'framer-motion';
-import Link from 'next/link';
 import { 
   User, Settings, Star, LogOut, GitCommit, 
   Terminal, ShieldAlert, Zap, Cpu, Layers, ArchiveRestore,
   Plus, Minus, ChevronDown, Rocket, Code2, Database, Box, PlayCircle, FolderOpen,
-  X, Video, Image as ImageIcon, ExternalLink
+  X, Video, Image as ImageIcon, ExternalLink, Loader2
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
@@ -18,6 +17,7 @@ import BottomNav from '@/components/BottomNav';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
 // DB UI ASSETS & CONFIG
@@ -56,9 +56,9 @@ const slowExpandSpring = { type: "spring" as const, stiffness: 50, damping: 25, 
 export default function ProjectMatrix() {
   const router = useRouter();
   const { isLightMode, toggleTheme } = useTheme();
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
   const [isProfileHovered, setIsProfileHovered] = useState(false);
   const [userData, setUserData] = useState<any>(null);
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
   
   // LIVE DATABASE STATES
   const [recentProjects, setRecentProjects] = useState<any[]>([]);
@@ -80,14 +80,27 @@ export default function ProjectMatrix() {
   const [filterType, setFilterType] = useState('All Systems');
   const [isFilterOpen, setIsFilterOpen] = useState(false);
 
-  // Section 4: Hologram Video Carousel
+  // Section 4: Hologram Video Carousel (paused automatically when scrolled off-screen)
   const holoMouseX = useMotionValue(0);
   const holoRotY = useMotionValue(0);
+  const holoSectionRef = useRef<HTMLDivElement>(null);
+  const isHoloVisibleRef = useRef(false);
   const [isCarouselHovered, setIsCarouselHovered] = useState(false);
   const [activeVideoNode, setActiveVideoNode] = useState<any>(null);
 
+  useEffect(() => {
+    const el = holoSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => { isHoloVisibleRef.current = entry.isIntersecting; },
+      { rootMargin: '150px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isAuthVerified]);
+
   useAnimationFrame(() => {
-    if (!isCarouselHovered && !activeVideoNode) {
+    if (isHoloVisibleRef.current && !isCarouselHovered && !activeVideoNode) {
       holoRotY.set(holoRotY.get() + 0.03 + (holoMouseX.get() * 0.15)); 
     }
   });
@@ -112,10 +125,35 @@ export default function ProjectMatrix() {
   }, [activeVideoNode]);
 
   // ==========================================
-  // PURE DATABASE HYDRATION ENGINE
+  // STRICT AUTH GATE + PURE DATABASE HYDRATION ENGINE
+  // Guests CANNOT access full /projects windows
   // ==========================================
   useEffect(() => {
-    const hydrateMatrix = async () => {
+    const verifyAndHydrate = async () => {
+      const token = getToken();
+      if (!token) {
+        router.replace('/auth?redirect=/projects&reason=auth_required');
+        return;
+      }
+
+      try {
+        const authRes = await fetch(`${API_URL}/api/auth/me`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!authRes.ok) {
+          router.replace('/auth?redirect=/projects&reason=auth_required');
+          return;
+        }
+        const authJson = await authRes.json();
+        setUserData(authJson.data);
+        setIsAuthenticated(true);
+        setCurrentUserRole(authJson.data?.role === 'admin' ? 'admin' : 'user');
+        setIsAuthVerified(true);
+      } catch {
+        router.replace('/auth?redirect=/projects&reason=auth_required');
+        return;
+      }
+
       try {
         let releases: any[] = [];
         let showcasesData: any[] = [];
@@ -159,10 +197,11 @@ export default function ProjectMatrix() {
           }
         } catch {
           // Transparent REST fallback
+          const authHeader = { headers: { 'Authorization': `Bearer ${token}` } };
           const [relRes, showRes, faqRes] = await Promise.all([
-            fetch(`${API_URL}/api/releases`).catch(() => null),
-            fetch(`${API_URL}/api/showcase`).catch(() => null),
-            fetch(`${API_URL}/api/faqs`).catch(() => null)
+            fetch(`${API_URL}/api/releases`, authHeader).catch(() => null),
+            fetch(`${API_URL}/api/showcase`, authHeader).catch(() => null),
+            fetch(`${API_URL}/api/faqs`, authHeader).catch(() => null)
           ]);
           if (relRes && relRes.ok) { try { releases = (await relRes.json()).data || []; } catch(e) {} }
           if (showRes && showRes.ok) { try { showcasesData = (await showRes.json()).data || []; } catch(e) {} }
@@ -240,51 +279,26 @@ export default function ProjectMatrix() {
       }
     };
 
-    hydrateMatrix();
-  }, []);
+    verifyAndHydrate();
+  }, [router]);
 
-  // Auto-Cycle Timers
+  // Auto-Cycle Timers (skip updates when tab is hidden)
   useEffect(() => {
+    if (!isAuthVerified) return;
     const faqTimer = setInterval(() => {
-      if (!isFaqHovered && faqs.length > 0) setOpenFaq((prev) => (prev !== null ? (prev + 1) % faqs.length : 0));
+      if (!document.hidden && !isFaqHovered && faqs.length > 0) setOpenFaq((prev) => (prev !== null ? (prev + 1) % faqs.length : 0));
     }, 5000); 
 
     const stackTimer = setInterval(() => {
-      if (!isHoveringStack && recentProjects.length > 0) setActiveStackIndex((prev) => (prev + 1) % recentProjects.length);
+      if (!document.hidden && !isHoveringStack && recentProjects.length > 0) setActiveStackIndex((prev) => (prev + 1) % recentProjects.length);
     }, 3000);
 
     const incomingTimer = setInterval(() => {
-      if (!isHoveringIncomings && incomings.length > 0) setIncomingIndex((prev) => (prev + 1) % incomings.length);
+      if (!document.hidden && !isHoveringIncomings && incomings.length > 0) setIncomingIndex((prev) => (prev + 1) % incomings.length);
     }, 3500);
 
     return () => { clearInterval(faqTimer); clearInterval(stackTimer); clearInterval(incomingTimer); };
-  }, [isFaqHovered, isHoveringStack, isHoveringIncomings, recentProjects.length, incomings.length, faqs.length]);
-
-  // Auth & Clock Init
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('matrix_token');
-      if (token) {
-        setIsAuthenticated(true);
-        setCurrentUserRole('user');
-        fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } })
-          .then(res => res.json())
-          .then(json => { if (json.data) setUserData(json.data); })
-          .catch(() => {});
-      } else {
-        const isInternalRoute = document.referrer.includes(window.location.host);
-        if (isInternalRoute) { setCurrentUserRole('user'); setIsAuthenticated(true); } 
-        else { setCurrentUserRole('guest'); setIsAuthenticated(false); }
-      }
-    }
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({ time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }), date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) });
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  }, [isAuthVerified, isFaqHovered, isHoveringStack, isHoveringIncomings, recentProjects.length, incomings.length, faqs.length]);
 
   const scrollToSection = (id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
@@ -318,8 +332,8 @@ export default function ProjectMatrix() {
     return () => window.removeEventListener('keydown', onKey);
   }, [activeVideoNode]);
 
-  // 🔥 FILTER LOGIC FOR MARQUEE (Full Multi-Domain Taxonomy)
-  const filteredAllProjects = allProjects.filter(proj => {
+  // 🔥 MEMOIZED FILTER LOGIC FOR MARQUEE (Full Multi-Domain Taxonomy)
+  const filteredAllProjects = useMemo(() => allProjects.filter(proj => {
     if (filterType === 'All Systems') return true;
     const stack = Array.isArray(proj.adv?.techStack) ? proj.adv.techStack.join(' ') : '';
     const summary = proj.adv?.executiveSummary || '';
@@ -330,12 +344,22 @@ export default function ProjectMatrix() {
     if (filterType === 'Backend & Cloud') return /spring|node|express|php|mysql|oracle|mongodb|turso|cloudflare|docker|rabbitmq|redis|erp|backend|api/.test(searchStr);
     if (filterType === 'Frontend & 3D') return /next\.js|react|three\.js|webgl|glsl|tailwind|html5|gsap|portfolio|compose|studio/.test(searchStr);
     return true; 
-  });
+  }), [allProjects, filterType]);
+
+  const reversedFilteredProjects = useMemo(() => [...filteredAllProjects].reverse(), [filteredAllProjects]);
 
   const textPrimary = isLightMode ? "text-slate-900" : "text-white";
   const textSecondary = isLightMode ? "text-slate-600" : "text-slate-400";
   const glassBg = isLightMode ? "bg-white/95 border-slate-200 shadow-2xl" : "bg-[#010308]/90 border-white/5 shadow-[0_0_50px_rgba(0,0,0,0.5)]";
   const accentHex = isLightMode ? "#ea580c" : "#f97316";
+
+  if (!isAuthVerified) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center font-mono uppercase tracking-widest ${isLightMode ? 'bg-slate-50 text-slate-800' : 'bg-[#010205] text-orange-500'}`}>
+        <Loader2 className="animate-spin mr-3" size={22} /> Verifying Architecture Clearance...
+      </div>
+    );
+  }
 
   return (
     <main className={`relative min-h-screen font-sans cursor-none overflow-x-hidden flex flex-col transition-colors duration-1000 ${isLightMode ? 'bg-[#f8fafc] text-slate-900' : 'bg-[#010205] text-white'}`}>
@@ -362,9 +386,7 @@ export default function ProjectMatrix() {
           <div className="flex items-center space-x-4 pointer-events-auto mt-6">
             <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
               <div className={`flex items-center space-x-4 px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassBg}`}>
-                <span className={`font-mono text-xs tracking-widest hidden sm:block transition-colors duration-500`} style={{ color: accentHex }}>
-                  {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-                </span>
+                <LiveClock className="text-xs tracking-widest hidden sm:block transition-colors duration-500" separatorClassName={textSecondary} style={{ color: accentHex }} />
                 <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
                 <div className="flex items-center space-x-3 group">
                   <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-orange-500 to-amber-400 p-[1.5px] transition-all duration-500 overflow-hidden">
@@ -632,20 +654,19 @@ export default function ProjectMatrix() {
                   transition={{ ease: "linear", duration: 75, repeat: Infinity }} 
                   className="flex gap-4 px-2"
                 >
-                  {[...filteredAllProjects, ...filteredAllProjects, ...filteredAllProjects, ...filteredAllProjects].map((proj, idx) => (
-                    <motion.div 
-                      key={idx} 
+                  {[...filteredAllProjects, ...filteredAllProjects].map((proj, idx) => (
+                    <div 
+                      key={`${proj.id}-${idx}`} 
                       onClick={() => router.push(`/projects/${proj.id}`)}
-                      whileHover={{ scale: 1.04, backgroundColor: '#ea580c', borderColor: '#ea580c' }} 
-                      className={`inline-flex items-center px-8 py-5 mx-2 border rounded-2xl backdrop-blur-md transition-all group-hover:[&:not(:hover)]:opacity-50 cursor-pointer shadow-lg ${
+                      className={`inline-flex items-center px-8 py-5 mx-2 border rounded-2xl transition-all duration-200 hover:scale-[1.04] hover:bg-[#ea580c] hover:border-[#ea580c] group-hover:[&:not(:hover)]:opacity-50 cursor-pointer shadow-lg ${
                         isLightMode 
                           ? 'bg-white/90 border-slate-300/80 text-slate-900 shadow-sm hover:text-white' 
-                          : 'bg-[#03060d]/80 border-white/10 text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
+                          : 'bg-[#03060d]/85 border-white/10 text-white shadow-[0_10px_30px_rgba(0,0,0,0.5)]'
                       }`}
                     >
                       <Box size={20} className={`mr-4 transition-colors ${isLightMode ? 'text-orange-600 group-hover:text-white' : 'text-orange-400'}`} />
                       <span className="text-lg font-black uppercase tracking-wide">{proj.title}</span>
-                    </motion.div>
+                    </div>
                   ))}
                 </motion.div>
               </div>
@@ -657,12 +678,11 @@ export default function ProjectMatrix() {
                   transition={{ ease: "linear", duration: 75, repeat: Infinity }} 
                   className="flex gap-4 px-2"
                 >
-                  {[...filteredAllProjects].reverse().concat([...filteredAllProjects].reverse(), [...filteredAllProjects].reverse(), [...filteredAllProjects].reverse()).map((proj, idx) => (
-                    <motion.div 
-                      key={idx} 
+                  {[...reversedFilteredProjects, ...reversedFilteredProjects].map((proj, idx) => (
+                    <div 
+                      key={`rev-${proj.id}-${idx}`} 
                       onClick={() => router.push(`/projects/${proj.id}`)}
-                      whileHover={{ scale: 1.04, backgroundColor: '#020617', borderColor: '#ea580c' }} 
-                      className={`inline-flex items-center px-8 py-5 mx-2 border rounded-2xl transition-all group-hover:[&:not(:hover)]:opacity-50 cursor-pointer shadow-lg ${
+                      className={`inline-flex items-center px-8 py-5 mx-2 border rounded-2xl transition-all duration-200 hover:scale-[1.04] hover:bg-[#020617] hover:border-[#ea580c] group-hover:[&:not(:hover)]:opacity-50 cursor-pointer shadow-lg ${
                         isLightMode 
                           ? 'bg-orange-500 border-orange-600 text-white shadow-md hover:bg-slate-900' 
                           : 'bg-orange-600 border-orange-500 text-black shadow-[0_10px_30px_rgba(249,115,22,0.3)] hover:text-orange-400'
@@ -670,7 +690,7 @@ export default function ProjectMatrix() {
                     >
                       <Rocket size={20} className={`mr-4 transition-colors ${isLightMode ? 'text-white' : 'text-black group-hover:text-orange-400'}`} />
                       <span className="text-lg font-black uppercase tracking-wide">{proj.title}</span>
-                    </motion.div>
+                    </div>
                   ))}
                 </motion.div>
               </div>
@@ -683,6 +703,7 @@ export default function ProjectMatrix() {
             ========================================== */}
         <div 
           id="hologram" 
+          ref={holoSectionRef}
           className="w-full py-40 flex flex-col items-center justify-center overflow-hidden relative z-10"
           onMouseMove={(e) => {
             if (activeVideoNode) return; 

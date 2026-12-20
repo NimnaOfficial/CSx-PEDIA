@@ -1,7 +1,7 @@
 "use client";
 
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
-import { submitFeedbackViaGrpc } from '@/lib/protocols';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
+import { fetchGraphQL, submitFeedbackViaGrpc } from '@/lib/protocols';
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence, useMotionValue, useTransform } from 'framer-motion';
 import { Canvas } from '@react-three/fiber';
@@ -9,26 +9,31 @@ import { Float, Sparkles, Icosahedron, Octahedron, PresentationControls, Text } 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { 
-  Search, Star, Tag, Send, MessageSquareText, ShieldCheck, 
+  Search, Star, Tag, Send, MessageSquareText, 
   Lightbulb, Bug, X, User, Settings, LogOut, Activity, AlertTriangle, TerminalSquare,
   Loader2, CheckCircle2 
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
-import BottomNav from '@/components/BottomNav';
+import BottomNav, { type UserRole } from '@/components/BottomNav';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
-// MOCK DATABASE & AI PREDICTIONS
+// FALLBACK TARGETS (HYDRATED LIVE FROM DATABASE)
 // ==========================================
-const SEARCHABLE_ITEMS = [
-  { id: "P-01", type: "Project", title: "Lanka Washing System" },
-  { id: "P-02", type: "Project", title: "AutoHub Platform" },
-  { id: "R-01", type: "Research", title: "UML Design Patterns" },
-  { id: "R-02", type: "Research", title: "Server Defense Wiki" },
-  { id: "R-03", type: "Research", title: "Gen-AI Methodologies" },
+interface SearchableItem {
+  id: string;
+  type: string;
+  title: string;
+}
+
+const FALLBACK_SEARCHABLE_ITEMS: SearchableItem[] = [
+  { id: "SYS-01", type: "Project", title: "CSx-PEDIA Platform" },
+  { id: "SYS-02", type: "Project", title: "Lumina Compositor" },
+  { id: "SYS-03", type: "Research", title: "Zero-Trust Cyber Defense" },
 ];
 
 const PREDICTIONS: Record<string, string> = {
@@ -65,13 +70,11 @@ function DigitalSkeletonCore({ rating, isTyping, isLight, lastChar }: { rating: 
       <PresentationControls global config={{ mass: 1, tension: 100 }} snap={{ mass: 2, tension: 500 }} rotation={[0, -0.2, 0]}>
         <Float speed={spinSpeed} floatIntensity={1.5} rotationIntensity={2}>
           
-          <AnimatePresence>
-            {lastChar && isTyping && (
-              <Text position={[0, 0, 0]} fontSize={1.8} font="/fonts/Inter-Black.woff" color={coreColor} anchorX="center" anchorY="middle" fillOpacity={0.9}>
-                {lastChar.toUpperCase()}
-              </Text>
-            )}
-          </AnimatePresence>
+          {lastChar && isTyping && (
+            <Text position={[0, 0, 0]} fontSize={1.8} color={coreColor} anchorX="center" anchorY="middle" fillOpacity={0.9}>
+              {lastChar.toUpperCase()}
+            </Text>
+          )}
 
           <mesh rotation={[Math.PI / 2, 0, 0]}>
             <torusGeometry args={[2.8, 0.01, 16, 100]} />
@@ -100,24 +103,23 @@ function DigitalSkeletonCore({ rating, isTyping, isLight, lastChar }: { rating: 
 }
 
 // ==========================================
-// ANIMATED CYBER GRID
+// HIGH-PERFORMANCE CYBER GRID (ZERO GPU LAG)
 // ==========================================
 function AnimatedCyberGrid({ isLight }: { isLight: boolean }) {
   const bgColor = isLight ? 'bg-[#f8fafc]' : 'bg-[#010205]';
-  const hexColor = isLight ? 'rgba(0, 240, 255, 0.1)' : 'rgba(0, 240, 255, 0.03)'; 
-  
+  const hexColor = isLight ? 'rgba(0, 240, 255, 0.1)' : 'rgba(0, 240, 255, 0.04)';
+
   return (
-    <div className={`fixed inset-0 z-0 pointer-events-none transition-colors duration-1000 ${bgColor} overflow-hidden`}>
-      <motion.div 
-        animate={{ y: [0, -100, 0] }} transition={{ duration: 30, ease: "linear", repeat: Infinity }}
-        className="absolute inset-0 w-full h-[200%] opacity-50"
+    <div className={`fixed inset-0 z-0 pointer-events-none transition-colors duration-700 ${bgColor} overflow-hidden`}>
+      <div
+        className="absolute inset-0 w-full h-full opacity-55"
         style={{
           backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='103.92304845413264' viewBox='0 0 60 103.92304845413264' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 103.92304845413264L60 86.60254037844386L60 51.96152422706632L30 34.64101615137754L0 51.96152422706632L0 86.60254037844386Z' fill='transparent' stroke='${encodeURIComponent(hexColor)}' stroke-width='1'/%3E%3C/svg%3E")`,
-          backgroundSize: '60px 103.92px'
+          backgroundSize: '60px 103.92px',
         }}
       />
-      <motion.div animate={{ opacity: [0.1, 0.2, 0.1], scale: [1, 1.1, 1] }} transition={{ duration: 10, repeat: Infinity }} className={`absolute top-0 left-1/4 w-[40vw] h-[40vw] rounded-full blur-[150px] ${isLight ? 'bg-amber-400/20' : 'bg-[#f59e0b]/10'}`} />
-      <motion.div animate={{ opacity: [0.1, 0.2, 0.1], scale: [1, 1.05, 1] }} transition={{ duration: 8, repeat: Infinity }} className={`absolute bottom-0 right-1/4 w-[50vw] h-[50vw] rounded-full blur-[180px] ${isLight ? 'bg-cyan-400/20' : 'bg-[#00f0ff]/10'}`} />
+      <div className={`absolute top-0 left-1/4 w-[40vw] h-[40vw] rounded-full blur-[110px] transform-gpu ${isLight ? 'bg-amber-400/15' : 'bg-[#f59e0b]/10'}`} />
+      <div className={`absolute bottom-0 right-1/4 w-[45vw] h-[45vw] rounded-full blur-[120px] transform-gpu ${isLight ? 'bg-cyan-400/15' : 'bg-[#00f0ff]/10'}`} />
     </div>
   );
 }
@@ -128,18 +130,20 @@ function AnimatedCyberGrid({ isLight }: { isLight: boolean }) {
 export default function MasterFeedbackVault() {
   const router = useRouter();
   const { isLightMode, toggleTheme } = useTheme();
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
   const [isProfileHovered, setIsProfileHovered] = useState(false);
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
+  const [viewerRole, setViewerRole] = useState<UserRole>('user');
   
-  // DYNAMIC USER DATA
+  // DYNAMIC USER & CATALOG DATA
   const [userData, setUserData] = useState<any>(null);
+  const [searchableItems, setSearchableItems] = useState<SearchableItem[]>(FALLBACK_SEARCHABLE_ITEMS);
 
   // Form State
   const [rating, setRating] = useState(3); 
   const [feedbackType, setFeedbackType] = useState('Feature Request');
   const [priority, setPriority] = useState('Medium');
   const [searchQuery, setSearchQuery] = useState('');
-  const [taggedItems, setTaggedItems] = useState<typeof SEARCHABLE_ITEMS>([]);
+  const [taggedItems, setTaggedItems] = useState<SearchableItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [recommend, setRecommend] = useState(true);
   const [message, setMessage] = useState('');
@@ -150,6 +154,7 @@ export default function MasterFeedbackVault() {
   
   // Chat & AI State
   const [isTyping, setIsTyping] = useState(false);
+  const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [prediction, setPrediction] = useState('');
   const lastChar = message.length > 0 ? message.slice(-1) : '';
 
@@ -167,44 +172,70 @@ export default function MasterFeedbackVault() {
   const activeAccent = rating <= 2 ? '#ef4444' : rating === 3 ? '#f59e0b' : '#00f0ff';
   const activeAccentGlow = rating <= 2 ? 'rgba(239,68,68,0.3)' : rating === 3 ? 'rgba(245,158,11,0.3)' : 'rgba(0,240,255,0.3)';
 
-  // LIVE DATABASE HYDRATION
+  // STRICT AUTH GATE + LIVE DATABASE HYDRATION
   useEffect(() => {
     const fetchMatrixData = async () => {
-      const token = localStorage.getItem('matrix_token');
-      if (!token) return;
+      const token = getToken();
+      if (!token) {
+        router.replace('/auth?redirect=/feedback&reason=auth_required');
+        return;
+      }
 
       try {
         const userRes = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
-        if (userRes.ok) {
-          const { data } = await userRes.json();
-          setUserData(data);
+        if (!userRes.ok) {
+          router.replace('/auth?redirect=/feedback&reason=auth_required');
+          return;
         }
-      } catch (err) { console.error(err); }
+        const { data } = await userRes.json();
+        setUserData(data);
+        setViewerRole(data?.role === 'admin' ? 'admin' : 'user');
+        setIsAuthVerified(true);
+
+        // Hydrate real projects & research items for Target Link tagging
+        try {
+          const catalog = await fetchGraphQL<{ researchArticles: any[]; projects: any[] }>(`
+            query GetFeedbackTargets {
+              projects(publishedOnly: true) { id projectName }
+              researchArticles(limit: 40) { id title }
+            }
+          `);
+          const items: SearchableItem[] = [
+            ...(catalog?.projects || []).map((p: any, idx: number) => ({
+              id: `P-${String(idx + 1).padStart(2, '0')}`,
+              type: 'Project',
+              title: p.projectName,
+            })),
+            ...(catalog?.researchArticles || []).map((r: any, idx: number) => ({
+              id: `R-${String(idx + 1).padStart(2, '0')}`,
+              type: 'Research',
+              title: r.title,
+            })),
+          ];
+          if (items.length > 0) setSearchableItems(items);
+        } catch {
+          // Keep fallback items silently
+        }
+      } catch (err) {
+        console.error(err);
+        router.replace('/auth?redirect=/feedback&reason=auth_required');
+      }
     };
     fetchMatrixData();
-  }, []);
 
-  useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({
-        time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
-      });
+    return () => {
+      if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
+  }, [router]);
 
   const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const val = e.target.value;
     setMessage(val);
-    
+
+    if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
     if (val.length > 0) {
       setIsTyping(true);
-      const timeout = setTimeout(() => setIsTyping(false), 800);
-      return () => clearTimeout(timeout);
+      typingTimerRef.current = setTimeout(() => setIsTyping(false), 800);
     } else {
       setIsTyping(false);
     }
@@ -212,7 +243,7 @@ export default function MasterFeedbackVault() {
     setPrediction('');
     const words = val.toLowerCase().trim().split(/\s+/);
     const lastWord = words[words.length - 1];
-    
+
     if (val.endsWith(' ') && PREDICTIONS[lastWord]) {
       setPrediction(PREDICTIONS[lastWord]);
     }
@@ -239,7 +270,7 @@ export default function MasterFeedbackVault() {
     mouseY.set(0);
   };
 
-  const handleTagItem = (item: typeof SEARCHABLE_ITEMS[0]) => {
+  const handleTagItem = (item: SearchableItem) => {
     if (!taggedItems.find(t => t.id === item.id)) {
       setTaggedItems([...taggedItems, item]);
     }
@@ -258,10 +289,10 @@ export default function MasterFeedbackVault() {
     });
   };
 
-  const filteredSearch = SEARCHABLE_ITEMS.filter(item => 
+  const filteredSearch = searchableItems.filter(item => 
     item.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
     item.id.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  ).slice(0, 8);
 
   const feedbackTypes = [
     { id: 'General', icon: MessageSquareText },
@@ -316,7 +347,15 @@ export default function MasterFeedbackVault() {
     }
   };
 
-  const displayName = userData?.fullName ? userData.fullName.toUpperCase() : "GUEST";
+  const displayName = userData?.fullName ? userData.fullName.toUpperCase() : "OPERATOR";
+
+  if (!isAuthVerified) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center font-mono uppercase tracking-widest ${isLightMode ? 'bg-slate-50 text-slate-800' : 'bg-[#010205] text-cyan-400'}`}>
+        <Loader2 className="animate-spin mr-3" size={22} /> Verifying Telemetry Clearance...
+      </div>
+    );
+  }
 
   return (
     <main className={`relative min-h-screen font-sans cursor-none overflow-x-hidden selection:bg-[${activeAccent}]/30 flex flex-col transition-colors duration-1000 ${isLightMode ? 'bg-[#f8fafc] text-slate-900' : 'bg-[#010205] text-white'}`}>
@@ -343,9 +382,7 @@ export default function MasterFeedbackVault() {
         <div className="flex items-center space-x-4 pointer-events-auto">
           <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
             <div className={`flex items-center space-x-4 px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassBg}`}>
-              <span className={`text-[${activeAccent}] font-mono text-xs tracking-widest hidden sm:block transition-colors duration-500`} style={{ color: activeAccent }}>
-                {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-              </span>
+              <LiveClock className="text-xs tracking-widest hidden sm:block transition-colors duration-500" separatorClassName={textSecondary} style={{ color: activeAccent }} />
               <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
               <div className="flex items-center space-x-3 group">
                 
@@ -664,10 +701,10 @@ export default function MasterFeedbackVault() {
       </div>
       
       <div className="relative z-20 pointer-events-auto">
-        <Footer isLight={isLightMode} currentRole="user" />
+        <Footer isLight={isLightMode} currentRole={viewerRole} />
       </div>
       
-      <BottomNav currentRole="user" />
+      <BottomNav currentRole={viewerRole} />
     </main>
   );
 }

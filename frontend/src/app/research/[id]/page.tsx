@@ -1,16 +1,16 @@
 "use client";
 
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
 import { 
-  ArrowLeft, Database, User, Settings, Star, LogOut, 
+  ArrowLeft, Database, User, Settings, LogOut, 
   ArchiveRestore, Download, FileText, Bookmark, 
   Microscope, CheckCircle, FileJson, FileSpreadsheet, Server, ShieldAlert,
-  Image as ImageIcon, Maximize2, Terminal as TerminalIcon, Hexagon, Network,
+  Image as ImageIcon, Maximize2, Network,
   ExternalLink, Loader2
 } from 'lucide-react';
 
@@ -19,6 +19,7 @@ import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import BottomNav from '@/components/BottomNav';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
 // FALLBACK / MOCK DATA
@@ -51,11 +52,20 @@ const FALLBACK_DATA = {
   }
 };
 
-// 🔥 Safe Markdown/HTML Parser for Typography Rendering
+// 🔥 XSS-Safe Markdown Parser (escapes HTML entities BEFORE applying typography formatting)
+const escapeHtmlClient = (raw: string): string =>
+  raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 const renderRichText = (text: string, isLight: boolean = false) => {
   if (!text) return { __html: '' };
-  
-  let formatted = text
+
+  const safe = escapeHtmlClient(text);
+  const formatted = safe
     .replace(/^# (.*$)/gim, `<h1 class="text-3xl md:text-4xl font-black mt-8 mb-4 ${isLight ? 'text-blue-600' : 'text-[#00f0ff]'}">$1</h1>`)
     .replace(/^## (.*$)/gim, `<h2 class="text-2xl md:text-3xl font-bold mt-6 mb-3 ${isLight ? 'text-emerald-600' : 'text-[#00ff66]'}">$1</h2>`)
     .replace(/^### (.*$)/gim, `<h3 class="text-xl md:text-2xl font-bold mt-5 mb-2 ${isLight ? 'text-emerald-700' : 'text-[#00ff66]'}">$1</h3>`)
@@ -86,17 +96,18 @@ function ActiveDataBackground({ isLight }: { isLight: boolean }) {
 }
 
 function CitationNodeGraph({ isLight, topics, title }: { isLight: boolean, topics: string[], title: string }) {
-  const [nodes, setNodes] = useState<{ id: number; cx: number; cy: number; connections: number[], label: string }[]>([]);
+  const [nodes, setNodes] = useState<{ id: number; cx: number; cy: number; connections: number[]; label: string; pulseDur: number }[]>([]);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
 
   useEffect(() => {
-    const labels = [JSON.stringify(topics), title, "Data Layer", "Analysis", "Validation"];
-    const generatedNodes = Array.from({ length: Math.max(25, labels.length * 2) }).map((_, i) => ({ 
+    const labels = [...(topics || []).slice(0, 4), title, "Data Layer", "Analysis", "Validation"];
+    const generatedNodes = Array.from({ length: Math.max(20, labels.length * 2) }).map((_, i) => ({ 
       id: i, 
       cx: 15 + Math.random() * 70, 
       cy: 15 + Math.random() * 70, 
       connections: [] as number[],
-      label: labels[i] || "" 
+      label: labels[i] || "",
+      pulseDur: 2.2 + (i % 5) * 0.45,
     }));
 
     generatedNodes.forEach(node1 => { 
@@ -143,7 +154,7 @@ function CitationNodeGraph({ isLight, topics, title }: { isLight: boolean, topic
               initial={{ r: isMajor ? 4 : 1.5, opacity: 0.5 }} 
               animate={{ r: isMajor ? [4, 6, 4] : [1.5, 2.5, 1.5], opacity: [0.6, 1, 0.6] }} 
               fill={isMajor ? "#00ff66" : "#fff"} 
-              transition={{ duration: 2 + Math.random() * 2, repeat: Infinity }} 
+              transition={{ duration: node.pulseDur, repeat: Infinity }} 
               className="cursor-crosshair hover:fill-[#00f0ff] transition-colors duration-300" 
               onMouseEnter={() => isMajor && setHoveredNode(node.label)}
               onMouseLeave={() => isMajor && setHoveredNode(null)}
@@ -266,7 +277,6 @@ export default function ResearchDetailPage() {
 
   const [userData, setUserData] = useState<any>(null);
   const { isLightMode, toggleTheme } = useTheme();
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
   
   const [activeTab, setActiveTab] = useState('Abstract');
   const [isProfileHovered, setIsProfileHovered] = useState(false);
@@ -274,8 +284,9 @@ export default function ResearchDetailPage() {
   const [isSaved, setIsSaved] = useState(false);
   const [isSavingInProgress, setIsSavingInProgress] = useState(false);
   
-  const [currentUserRole, setCurrentUserRole] = useState<'guest' | 'user' | 'admin'>('guest');
+  const [currentUserRole, setCurrentUserRole] = useState<'guest' | 'user' | 'admin'>('user');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
 
   // Scroll Tracking & Navigation Array
   const navItems = [
@@ -286,36 +297,41 @@ export default function ResearchDetailPage() {
   ];
 
   // ========================================================
-  // Initialization & Data Fetching
+  // STRICT AUTH GATE: Guests CANNOT fetch full research windows
   // ========================================================
   useEffect(() => {
-    const initMatrix = async () => {
-      const token = localStorage.getItem('matrix_token');
-      if (token) {
-        setIsAuthenticated(true);
-        setCurrentUserRole('user');
-        try {
-          const res = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
-          if (res.ok) {
-            const userJson = await res.json();
-            setUserData(userJson.data);
-            
-            const currentlySaved = userJson.data?.savedPosts?.some((post: any) => post.id === researchId);
-            setIsSaved(!!currentlySaved);
-          }
-        } catch (e) { console.error(e); }
+    const verifyAndInit = async () => {
+      const token = getToken();
+      if (!token) {
+        router.replace(`/auth?redirect=${encodeURIComponent(`/research/${researchId}`)}&reason=auth_required`);
+        return;
+      }
+
+      try {
+        const res = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (res.ok) {
+          const userJson = await res.json();
+          setUserData(userJson.data);
+          setIsAuthenticated(true);
+          setCurrentUserRole(userJson.data?.role === 'admin' ? 'admin' : 'user');
+          setIsAuthVerified(true);
+
+          const currentlySaved = userJson.data?.savedPosts?.some((post: any) => post.id === researchId);
+          setIsSaved(!!currentlySaved);
+        } else {
+          router.replace(`/auth?redirect=${encodeURIComponent(`/research/${researchId}`)}&reason=auth_required`);
+        }
+      } catch (e) {
+        console.error(e);
+        router.replace(`/auth?redirect=${encodeURIComponent(`/research/${researchId}`)}&reason=auth_required`);
       }
     };
-    initMatrix();
-
-    const timer = setInterval(() => {
-      const now = new Date();
-      setTimeState({ time: now.toLocaleTimeString('en-US', { hour12: false }), date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [researchId]);
+    verifyAndInit();
+  }, [researchId, router]);
 
   useEffect(() => {
+    if (!isAuthVerified) return;
+
     const fetchResearch = async () => {
       setIsLoading(true);
       try {
@@ -349,10 +365,14 @@ export default function ResearchDetailPage() {
 
         // 2. REST Fallback if GraphQL didn't return
         if (!dbData) {
-          const viewerToken = localStorage.getItem('matrix_token');
+          const viewerToken = getToken();
           const res = await fetch(`${API_URL}/api/posts/${researchId}`, {
             headers: viewerToken ? { 'Authorization': `Bearer ${viewerToken}` } : {}
           });
+          if (res.status === 401) {
+            router.replace(`/auth?redirect=${encodeURIComponent(`/research/${researchId}`)}&reason=auth_required`);
+            return;
+          }
           if (res.ok) {
             const json = await res.json();
             dbData = json.data;
@@ -388,25 +408,32 @@ export default function ResearchDetailPage() {
       }
     };
     fetchResearch();
-  }, [researchId]);
+  }, [researchId, isAuthVerified, router]);
 
   useEffect(() => {
     if (isLoading) return;
 
+    let rafId = 0;
     const handleScroll = () => {
-      const scrollPosition = window.scrollY + window.innerHeight / 3; 
-      
-      for (let i = navItems.length - 1; i >= 0; i--) {
-        const section = document.getElementById(navItems[i].id);
-        if (section && (section.getBoundingClientRect().top + window.scrollY) <= scrollPosition) {
-          setActiveTab(navItems[i].name);
-          break;
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const scrollPosition = window.scrollY + window.innerHeight / 3;
+        for (let i = navItems.length - 1; i >= 0; i--) {
+          const section = document.getElementById(navItems[i].id);
+          if (section && (section.getBoundingClientRect().top + window.scrollY) <= scrollPosition) {
+            setActiveTab(prev => (prev === navItems[i].name ? prev : navItems[i].name));
+            break;
+          }
         }
-      }
+      });
     };
 
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId) cancelAnimationFrame(rafId);
+    };
   }, [isLoading]);
 
   const handleNavClick = (id: string, name: string) => {
@@ -503,7 +530,7 @@ export default function ResearchDetailPage() {
     });
   };
 
-  if (isLoading || !data) {
+  if (!isAuthVerified || isLoading || !data) {
     return (
       <div className={`min-h-screen flex items-center justify-center font-mono ${isLightMode ? 'bg-slate-50 text-slate-800' : 'bg-[#010205] text-[#00ff66]'}`}>
         <Loader2 className="animate-spin mr-3" size={24} /> ACCESSING DEEP MATRIX ARCHIVES...
@@ -551,9 +578,7 @@ export default function ResearchDetailPage() {
            {isAuthenticated && (
               <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
                 <div className={`flex items-center space-x-3 md:space-x-4 px-3 sm:px-4 py-2 md:px-6 md:py-3 rounded-full border cursor-pointer transition-colors duration-500 backdrop-blur-md ${isLightMode ? 'bg-white/80 border-slate-300 shadow-sm' : 'bg-black/40 border-white/10 hover:border-[#00ff66]/50'}`}>
-                  <span className={`font-mono text-[9px] md:text-xs tracking-widest hidden lg:block text-[#00ff66]`}>
-                    {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-                  </span>
+                  <LiveClock className="text-[9px] md:text-xs tracking-widest hidden lg:block text-[#00ff66]" separatorClassName={textSecondary} />
                   <div className={`w-px h-4 hidden lg:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
                   <div className="flex items-center space-x-2 md:space-x-3 group">
                     <div className="w-6 h-6 md:w-8 md:h-8 rounded-full bg-gradient-to-tr from-[#00ff66] to-[#00f0ff] p-[1.5px] transition-all duration-500 shrink-0 overflow-hidden">
@@ -573,7 +598,7 @@ export default function ResearchDetailPage() {
 
                 <AnimatePresence>
                   {isProfileHovered && (
-                    <motion.div initial={{ opacity: 0, y: 15, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 15, scale: 0.9 }} transition={{ type: "spring", stiffness: 120, damping: 20 }} className={`absolute right-0 mt-3 w-56 rounded-3xl p-3 flex flex-col transform-gpu shadow-2xl border ${isLightMode ? 'bg-white/90 border-slate-200 backdrop-blur-xl' : 'bg-[#050b14]/95 backdrop-blur-3xl border-white/10'}`}>
+                    <motion.div initial={{ opacity: 0, y: 15, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 15, scale: 0.9 }} transition={{ type: "spring", stiffness: 120, damping: 20 }} className={`absolute right-0 mt-3 w-56 rounded-3xl p-3 flex flex-col transform-gpu shadow-2xl border ${isLightMode ? 'bg-white/90 border-slate-200 backdrop-blur-xl' : 'bg-[#050b14]/95 backdrop-blur-md border-white/10'}`}>
                       <Link href="/settings" className={`flex items-center px-4 py-3 text-xs font-bold uppercase tracking-widest rounded-2xl transition-all ${isLightMode ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/5'}`}>
                         <Settings size={14} className="mr-3 text-[#00ff66]" /> Settings
                       </Link>
@@ -621,7 +646,7 @@ export default function ResearchDetailPage() {
           <motion.div 
             variants={itemVariants} 
             whileHover={{ y: -3, boxShadow: "0 25px 50px rgba(0,0,0,0.4)" }}
-            className={`w-full min-h-[350px] h-auto rounded-[2rem] md:rounded-[3rem] border relative overflow-hidden flex flex-col justify-between p-6 sm:p-8 md:p-12 shadow-2xl group transition-all duration-300 hover:border-[#00ff66]/50 ${borderCol} ${isLightMode ? 'bg-white/80 backdrop-blur-xl' : 'bg-[#050b14]/60 backdrop-blur-3xl'}`}
+            className={`w-full min-h-[350px] h-auto rounded-[2rem] md:rounded-[3rem] border relative overflow-hidden flex flex-col justify-between p-6 sm:p-8 md:p-12 shadow-2xl group transition-all duration-300 hover:border-[#00ff66]/50 ${borderCol} ${isLightMode ? 'bg-white/80 backdrop-blur-xl' : 'bg-[#050b14]/60 backdrop-blur-md'}`}
           >
              {isImageURL ? (
                 <img src={data.heroImg} alt="Banner" className="absolute inset-0 w-full h-full object-cover opacity-30 group-hover:opacity-50 transition-opacity duration-700" />
@@ -677,7 +702,7 @@ export default function ResearchDetailPage() {
             <motion.div 
               variants={itemVariants} 
               whileHover={{ y: -3, boxShadow: "0 20px 40px rgba(0,255,102,0.12)", borderColor: '#00ff66' }} 
-              className={`xl:col-span-7 p-6 sm:p-8 md:p-10 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-3xl border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'}`}
+              className={`xl:col-span-7 p-6 sm:p-8 md:p-10 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-md border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'}`}
             >
                <div className="absolute top-0 right-0 w-32 h-32 bg-[#00ff66]/5 rounded-bl-[100px]" />
                <div className="flex items-center space-x-3 mb-6 md:mb-8 relative z-10">
@@ -698,7 +723,7 @@ export default function ResearchDetailPage() {
                 <motion.div 
                   variants={itemVariants} key={i} 
                   whileHover={{ x: -3, borderColor: '#00ff66', boxShadow: "0 10px 20px rgba(0,255,102,0.1)" }} 
-                  className={`px-6 md:px-8 py-5 md:py-6 rounded-2xl md:rounded-[2rem] border flex items-center justify-between transition-all flex-1 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300' : 'bg-black/20 backdrop-blur-3xl border-white/5'}`}
+                  className={`px-6 md:px-8 py-5 md:py-6 rounded-2xl md:rounded-[2rem] border flex items-center justify-between transition-all flex-1 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300' : 'bg-black/20 backdrop-blur-md border-white/5'}`}
                 >
                   <span className={`text-[9px] md:text-[10px] font-black uppercase tracking-[0.2em] ${textSecondary}`}>{metric.label}</span>
                   <div className="flex items-center space-x-4 md:space-x-6">
@@ -715,7 +740,7 @@ export default function ResearchDetailPage() {
             id="methodology-section"
             variants={itemVariants} 
             whileHover={{ y: -3, boxShadow: "0 20px 50px rgba(0,0,0,0.4)", borderColor: '#00ff66' }} 
-            className={`w-full p-6 sm:p-8 md:p-12 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden scroll-mt-32 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-3xl border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'}`}
+            className={`w-full p-6 sm:p-8 md:p-12 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden scroll-mt-32 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-md border-white/10 shadow-[0_10px_30px_rgba(0,0,0,0.5)]'}`}
           >
              <div className="flex items-center space-x-3 mb-6 md:mb-8 relative z-10">
                <Microscope size={22} className="text-[#00ff66]" />
@@ -744,7 +769,7 @@ export default function ResearchDetailPage() {
             id="conclusion-section"
             variants={itemVariants} 
             whileHover={{ y: -3, boxShadow: "0 20px 50px rgba(0,255,102,0.15)", borderColor: '#00ff66' }} 
-            className={`w-full p-6 sm:p-8 md:p-12 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden scroll-mt-32 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-3xl border-[#00ff66]/20 shadow-[0_0_40px_rgba(0,255,102,0.1)]'}`}
+            className={`w-full p-6 sm:p-8 md:p-12 rounded-[2rem] md:rounded-[3rem] border transition-all duration-300 relative overflow-hidden scroll-mt-32 ${isLightMode ? 'bg-white/80 backdrop-blur-xl border-slate-300 shadow-lg' : 'bg-black/20 backdrop-blur-md border-[#00ff66]/20 shadow-[0_0_40px_rgba(0,255,102,0.1)]'}`}
           >
              <div className="absolute -top-20 -left-20 w-48 md:w-64 h-48 md:h-64 bg-[#00ff66]/10 rounded-full blur-[80px]" />
              <div className="flex items-center space-x-3 mb-6 md:mb-8 relative z-10">

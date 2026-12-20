@@ -12,14 +12,14 @@ import { protect, restrictTo, optionalAuth } from '../middleware/auth.middleware
 const router = Router();
 
 // ==========================================
-// PUBLIC GATEWAY ROUTES (optional auth: admins additionally see full drafts)
+// CATALOG PREVIEW (guests receive safe card previews only; users/admins receive full catalog)
 // ==========================================
 router.get('/', optionalAuth, getReleases);
-router.get('/:id', optionalAuth, getSingleRelease);
 
 // ==========================================
-// USER PROTECTED ROUTES
+// USER PROTECTED ROUTES (Level 1 Clearance — guests blocked from full project windows)
 // ==========================================
+router.get('/:id', protect, getSingleRelease);
 router.post('/:id/save', protect, toggleSaveRelease);
 
 // ==========================================

@@ -7,7 +7,7 @@ import { catchAsync } from '../utils/catchAsync';
 // ==========================================
 // PUBLIC / GENERAL SECURITY STATUS
 // ==========================================
-export const getPublicSecurityStatus = catchAsync(async (_req: Request, res: Response) => {
+export const getPublicSecurityStatus = catchAsync(async (req: Request, res: Response) => {
   const state = securityManager.getState();
   
   // Calculate Threat DEFCON Level
@@ -15,6 +15,8 @@ export const getPublicSecurityStatus = catchAsync(async (_req: Request, res: Res
   if (state.lockdownEnabled) defcon = 1; // Critical Emergency Lockdown
   else if (state.dbConnectionHeld) defcon = 2; // DB Isolation
   else if (state.antiDdosAggressive || state.ipFilterMode === 'whitelist') defcon = 3; // Elevated Defense
+
+  const isVerifiedAdmin = req.user?.role === 'admin';
 
   res.status(200).json({
     status: 'success',
@@ -26,6 +28,8 @@ export const getPublicSecurityStatus = catchAsync(async (_req: Request, res: Res
       emergencyBanner: state.emergencyBanner,
       defconLevel: defcon,
       threatStatus: defcon === 1 ? 'DEFCON 1 (LOCKDOWN)' : defcon === 2 ? 'DEFCON 2 (DB HELD)' : defcon === 3 ? 'DEFCON 3 (ELEVATED)' : 'DEFCON 5 (SECURE)',
+      isVerifiedAdmin,
+      viewerRole: req.user?.role || 'guest',
     },
   });
 });
@@ -118,13 +122,8 @@ export const emergencyDisarm = catchAsync(async (req: Request, res: Response) =>
   let isAuthorized = false;
   let actor = 'Emergency System Recovery Override';
 
-  // Check 1: Master credentials matching
-  if (
-    submittedKey && 
-    (submittedKey === MASTER_ADMIN_CREDENTIALS.password || 
-     submittedKey.toLowerCase() === MASTER_ADMIN_CREDENTIALS.email.toLowerCase() ||
-     submittedKey === 'emergency_disarm_override')
-  ) {
+  // Check 1: Exact Master Admin Password matching (never email-only or hardcoded public keyword)
+  if (submittedKey && submittedKey === MASTER_ADMIN_CREDENTIALS.password) {
     isAuthorized = true;
     actor = 'Master Admin Key (Emergency Link)';
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -9,7 +9,7 @@ import {
   ArrowLeft, Search, User, Settings, LogOut, 
   ArchiveRestore, Link as LinkIcon, CheckCircle, PlusCircle, 
   RefreshCw, Wrench, Network, ListTree, 
-  DownloadCloud, FileArchive, Bookmark, Loader2, Database
+  DownloadCloud, FileArchive, Bookmark, Loader2
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
@@ -17,21 +17,26 @@ import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import BottomNav from '@/components/BottomNav';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
-// BACKGROUND: HIGH-VISIBILITY CARBON COMB
+// BACKGROUND: HIGH-PERFORMANCE CARBON COMB (ZERO GPU LAG)
 // ==========================================
 function ActiveDataBackground({ isLight }: { isLight: boolean }) {
-  const combColor = isLight ? 'rgba(249, 115, 22, 0.25)' : 'rgba(249, 115, 22, 0.15)'; 
-  const fiberColor = isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.02)';
+  const combColor = isLight ? 'rgba(249, 115, 22, 0.16)' : 'rgba(249, 115, 22, 0.08)';
   const bgColor = isLight ? 'bg-[#f8fafc]' : 'bg-[#010205]';
 
   return (
-    <div className={`fixed inset-0 z-0 pointer-events-none overflow-hidden transition-colors duration-1000 ${bgColor}`}>
-      <motion.div animate={{ x: [0, -100, 0], y: [0, -100, 0] }} transition={{ duration: 20, ease: "linear", repeat: Infinity }} className="absolute inset-0 w-[200%] h-[200%] opacity-80" style={{ backgroundImage: `repeating-linear-gradient(45deg, ${fiberColor} 25%, transparent 25%, transparent 75%, ${fiberColor} 75%, ${fiberColor}), repeating-linear-gradient(45deg, ${fiberColor} 25%, transparent 25%, transparent 75%, ${fiberColor} 75%, ${fiberColor})`, backgroundPosition: '0 0, 10px 10px', backgroundSize: '20px 20px' }} />
-      <motion.div animate={{ y: [0, -103.92, 0] }} transition={{ duration: 30, ease: "linear", repeat: Infinity }} className={`absolute inset-0 w-full h-[200%] ${isLight ? "opacity-30" : "opacity-100 mix-blend-screen"}`} style={{ backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='103.92304845413264' viewBox='0 0 60 103.92304845413264' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 103.92304845413264L60 86.60254037844386L60 51.96152422706632L30 34.64101615137754L0 51.96152422706632L0 86.60254037844386Z' fill='transparent' stroke='${encodeURIComponent(combColor)}' stroke-width='1.5'/%3E%3C/svg%3E")`, backgroundSize: '60px 103.92px' }} />
-      <motion.div animate={{ opacity: [0.3, 0.6, 0.3], scale: [1, 1.2, 1] }} transition={{ duration: 10, repeat: Infinity }} className={`absolute -top-[10%] -left-[5%] w-[40vw] h-[40vw] rounded-full blur-[150px] ${isLight ? 'bg-orange-500/30' : 'bg-orange-600/20'}`} />
-      <motion.div animate={{ opacity: [0.2, 0.5, 0.2], scale: [1, 1.3, 1] }} transition={{ duration: 12, repeat: Infinity }} className={`absolute top-[40%] -right-[10%] w-[50vw] h-[50vw] rounded-full blur-[180px] ${isLight ? 'bg-amber-500/20' : 'bg-orange-500/10'}`} />
+    <div className={`fixed inset-0 z-0 pointer-events-none overflow-hidden transition-colors duration-700 ${bgColor}`}>
+      <div
+        className={`absolute inset-0 w-full h-full ${isLight ? 'opacity-35' : 'opacity-80 mix-blend-screen'}`}
+        style={{
+          backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='103.92304845413264' viewBox='0 0 60 103.92304845413264' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M30 103.92304845413264L60 86.60254037844386L60 51.96152422706632L30 34.64101615137754L0 51.96152422706632L0 86.60254037844386Z' fill='transparent' stroke='${encodeURIComponent(combColor)}' stroke-width='1.5'/%3E%3C/svg%3E")`,
+          backgroundSize: '60px 103.92px',
+        }}
+      />
+      <div className={`absolute -top-[10%] -left-[5%] w-[40vw] h-[40vw] rounded-full blur-[100px] transform-gpu ${isLight ? 'bg-orange-500/15' : 'bg-orange-600/12'}`} />
+      <div className={`absolute top-[40%] -right-[10%] w-[45vw] h-[45vw] rounded-full blur-[110px] transform-gpu ${isLight ? 'bg-amber-500/12' : 'bg-orange-500/10'}`} />
     </div>
   );
 }
@@ -40,12 +45,12 @@ function ActiveDataBackground({ isLight }: { isLight: boolean }) {
 // RIGHT RAIL COMPONENTS
 // ==========================================
 function DependencyNodeGraph({ isLight }: { isLight: boolean }) {
-  const [nodes, setNodes] = useState<{ id: number; cx: number; cy: number; connections: number[] }[]>([]);
+  const [nodes, setNodes] = useState<{ id: number; cx: number; cy: number; connections: number[]; pulseDur: number }[]>([]);
   useEffect(() => {
-    const generatedNodes = Array.from({ length: 20 }).map((_, i) => {
+    const generatedNodes = Array.from({ length: 18 }).map((_, i) => {
        const radius = 35 + Math.random() * 10;
-       const angle = (i / 20) * Math.PI * 2;
-       return { id: i, cx: 50 + Math.cos(angle) * radius, cy: 50 + Math.sin(angle) * radius, connections: [] as number[] }
+       const angle = (i / 18) * Math.PI * 2;
+       return { id: i, cx: 50 + Math.cos(angle) * radius, cy: 50 + Math.sin(angle) * radius, connections: [] as number[], pulseDur: 2.2 + (i % 5) * 0.4 }
     });
     generatedNodes.forEach(n1 => generatedNodes.forEach(n2 => {
         if (n1.id !== n2.id && Math.hypot(n1.cx - n2.cx, n1.cy - n2.cy) < 25 && Math.random() > 0.7) n1.connections.push(n2.id);
@@ -57,7 +62,7 @@ function DependencyNodeGraph({ isLight }: { isLight: boolean }) {
     <motion.div 
       drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.15}
       whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: -2, zIndex: 50, boxShadow: "0 20px 40px rgba(249,115,22,0.15)" }}
-      className={`w-full min-h-[280px] rounded-[2rem] border flex items-center justify-center relative overflow-hidden group transition-all duration-300 cursor-grab active:cursor-grabbing ${isLight ? 'bg-white/60 backdrop-blur-3xl border-slate-200' : 'bg-black/20 backdrop-blur-3xl border-white/10 shadow-2xl'}`}
+      className={`w-full min-h-[280px] rounded-[2rem] border flex items-center justify-center relative overflow-hidden group transition-all duration-300 cursor-grab active:cursor-grabbing ${isLight ? 'bg-white/60 backdrop-blur-md border-slate-200' : 'bg-black/20 backdrop-blur-md border-white/10 shadow-2xl'}`}
     >
       <div className="absolute top-5 left-5 flex items-center space-x-2 z-10 bg-black/40 px-3 py-1.5 rounded-lg backdrop-blur-md border border-white/5">
         <Network size={12} className="text-orange-500" />
@@ -66,9 +71,9 @@ function DependencyNodeGraph({ isLight }: { isLight: boolean }) {
       <svg className="absolute inset-0 w-full h-full" style={{ filter: 'drop-shadow(0 0 4px rgba(249,115,22,0.4))' }}>
         {nodes.map(node => node.connections.map(tId => {
             const target = nodes[tId];
-            return target ? <motion.line key={`${node.id}-${tId}`} x1={`${node.cx}%`} y1={`${node.cy}%`} x2={`${target.cx}%`} y2={`${target.cy}%`} stroke={isLight ? "rgba(249,115,22,0.4)" : "rgba(249,115,22,0.3)"} strokeWidth="1" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 2, ease: "easeInOut" }} /> : null;
+            return target ? <motion.line key={`${node.id}-${tId}`} x1={`${node.cx}%`} y1={`${node.cy}%`} x2={`${target.cx}%`} y2={`${target.cy}%`} stroke={isLight ? "rgba(249,115,22,0.4)" : "rgba(249,115,22,0.3)"} strokeWidth="1" initial={{ pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 1.5, ease: "easeInOut" }} /> : null;
         }))}
-        {nodes.map(node => <motion.circle key={node.id} cx={`${node.cx}%`} cy={`${node.cy}%`} r={node.connections.length > 2 ? "3" : "1.5"} fill={node.connections.length > 2 ? "#f97316" : (isLight ? "#94a3b8" : "#fff")} animate={{ r: [1.5, 3, 1.5], opacity: [0.4, 1, 0.4] }} transition={{ duration: 2 + Math.random() * 2, repeat: Infinity }} />)}
+        {nodes.map(node => <motion.circle key={node.id} cx={`${node.cx}%`} cy={`${node.cy}%`} r={node.connections.length > 2 ? "3" : "1.5"} fill={node.connections.length > 2 ? "#f97316" : (isLight ? "#94a3b8" : "#fff")} animate={{ r: [1.5, 3, 1.5], opacity: [0.4, 1, 0.4] }} transition={{ duration: node.pulseDur, repeat: Infinity }} />)}
       </svg>
     </motion.div>
   );
@@ -87,7 +92,6 @@ export default function ReleaseDetailIDE() {
 
   // Core UI States
   const { isLightMode, toggleTheme } = useTheme();
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
   const [isProfileHovered, setIsProfileHovered] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [isSavingInProgress, setIsSavingInProgress] = useState(false);
@@ -99,20 +103,54 @@ export default function ReleaseDetailIDE() {
   const [activeData, setActiveData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Authorization Session Mapping
-  const [currentUserRole, setCurrentUserRole] = useState<'guest' | 'user' | 'admin'>('guest');
+  // Authorization Session Mapping (STRICT AUTH GATE)
+  const [currentUserRole, setCurrentUserRole] = useState<'guest' | 'user' | 'admin'>('user');
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
+
+  // STRICT Session Validation FIRST — guests CANNOT fetch full project windows
+  useEffect(() => {
+    const verifyAuth = async () => {
+      const token = getToken();
+      if (!token) {
+        router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
+        return;
+      }
+      try {
+        const res = await fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) {
+          router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
+          return;
+        }
+        const json = await res.json();
+        if (json.data) {
+          setUserData(json.data);
+          setIsAuthenticated(true);
+          setCurrentUserRole(json.data?.role === 'admin' ? 'admin' : 'user');
+          const currentlySaved = (json.data?.savedReleaseIds || []).includes(releaseId);
+          setIsSaved(!!currentlySaved);
+          setIsAuthVerified(true);
+        } else {
+          router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
+        }
+      } catch {
+        router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
+      }
+    };
+    verifyAuth();
+  }, [releaseId, router]);
 
   // ==========================================
-  // 100% PURE DATABASE HYDRATION ENGINE
+  // 100% PURE DATABASE HYDRATION ENGINE (RUNS ONLY AFTER AUTH VERIFIED)
   // ==========================================
   useEffect(() => {
+    if (!isAuthVerified) return;
     const hydrateReleaseData = async () => {
       if (!releaseId || releaseId === '[id]') return;
       setIsLoading(true);
 
       try {
-        const token = localStorage.getItem('matrix_token');
+        const token = getToken();
         const headers: any = {};
         if (token) headers['Authorization'] = `Bearer ${token}`;
 
@@ -131,6 +169,10 @@ export default function ReleaseDetailIDE() {
         let dbData = null;
 
         const relSingle = await fetch(`${API_URL}/api/releases/${cleanId}`, { headers }).catch(() => null);
+        if (relSingle && relSingle.status === 401) {
+          router.replace(`/auth?redirect=${encodeURIComponent(`/projects/${releaseId}`)}&reason=auth_required`);
+          return;
+        }
         if (relSingle && relSingle.ok) {
           const json = await relSingle.json();
           dbData = json.data;
@@ -225,39 +267,7 @@ export default function ReleaseDetailIDE() {
     };
 
     hydrateReleaseData();
-  }, [releaseId]);
-
-  // Session Validation
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const token = localStorage.getItem('matrix_token');
-      if (token) {
-        setIsAuthenticated(true);
-        setCurrentUserRole('user');
-        fetch(`${API_URL}/api/auth/me`, { headers: { 'Authorization': `Bearer ${token}` } })
-          .then(res => res.json())
-          .then(json => { 
-            if (json.data) {
-              setUserData(json.data);
-              const currentlySaved = (json.data?.savedReleaseIds || []).includes(releaseId);
-              setIsSaved(!!currentlySaved);
-            }
-          })
-          .catch(() => {});
-      } else {
-        const isInternalRoute = document.referrer.includes(window.location.host);
-        if (isInternalRoute) { setCurrentUserRole('user'); setIsAuthenticated(true); } 
-        else { setCurrentUserRole('guest'); setIsAuthenticated(false); }
-      }
-    }
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({ time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }), date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' }) });
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, [releaseId]);
+  }, [releaseId, isAuthVerified, router]);
 
   // Operational Database Relational Save Handshake
   const handleToggleSave = async () => {
@@ -320,14 +330,14 @@ export default function ReleaseDetailIDE() {
 
   const textPrimary = isLightMode ? "text-slate-900" : "text-white";
   const textSecondary = isLightMode ? "text-slate-600" : "text-slate-400";
-  const glassPanel = isLightMode ? "bg-white/90 backdrop-blur-3xl border-slate-200/90 shadow-xl text-slate-800" : "bg-black/20 backdrop-blur-3xl border-white/10 shadow-2xl";
+  const glassPanel = isLightMode ? "bg-white/90 backdrop-blur-md border-slate-200/90 shadow-xl text-slate-800" : "bg-black/20 backdrop-blur-md border-white/10 shadow-2xl";
 
   const scrollReveal = { 
     hidden: { opacity: 0, y: 50, scale: 0.95, rotateX: 10 }, 
     show: { opacity: 1, y: 0, scale: 1, rotateX: 0, transition: { type: "spring" as const, stiffness: 100, damping: 20 } } 
   };
 
-  if (isLoading) {
+  if (!isAuthVerified || isLoading) {
     return (
       <div className={`min-h-screen flex items-center justify-center font-mono uppercase tracking-widest ${isLightMode ? 'bg-slate-50 text-slate-800' : 'bg-[#010205] text-orange-500'}`}>
         <Loader2 className="animate-spin mr-3" size={24} /> Scanning Database Blocks...
@@ -380,9 +390,7 @@ export default function ReleaseDetailIDE() {
            {isAuthenticated && (
               <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
                 <div className={`flex items-center space-x-3 px-4 py-2.5 md:px-5 md:py-3 rounded-full border cursor-pointer transition-colors duration-500 backdrop-blur-md ${isLightMode ? 'bg-white/80 border-slate-300 shadow-sm' : 'bg-black/40 border-white/10 hover:border-orange-500/50'}`}>
-                  <span className={`font-mono text-[10px] md:text-xs tracking-widest hidden lg:block text-orange-500`}>
-                    {timeState.date} <span className="text-slate-500">|</span> {timeState.time}
-                  </span>
+                  <LiveClock className="text-[10px] md:text-xs tracking-widest hidden lg:block text-orange-500" separatorClassName="text-slate-500" />
                   <div className={`w-px h-4 hidden lg:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
                   <div className="flex items-center space-x-2 md:space-x-3 group">
                     <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-orange-500 to-amber-400 p-[1.5px] shrink-0 overflow-hidden">
@@ -402,7 +410,7 @@ export default function ReleaseDetailIDE() {
 
                 <AnimatePresence>
                   {isProfileHovered && (
-                    <motion.div initial={{ opacity: 0, y: 15, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 15, scale: 0.9 }} transition={{ type: "spring", stiffness: 120, damping: 20 }} className={`absolute right-0 mt-3 w-56 rounded-3xl p-3 flex flex-col transform-gpu shadow-2xl border ${isLightMode ? 'bg-white/90 border-slate-200 backdrop-blur-xl' : 'bg-[#050b14]/95 backdrop-blur-3xl border-white/10'}`}>
+                    <motion.div initial={{ opacity: 0, y: 15, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 15, scale: 0.9 }} transition={{ type: "spring", stiffness: 120, damping: 20 }} className={`absolute right-0 mt-3 w-56 rounded-3xl p-3 flex flex-col transform-gpu shadow-2xl border ${isLightMode ? 'bg-white/90 border-slate-200 backdrop-blur-xl' : 'bg-[#050b14]/95 backdrop-blur-md border-white/10'}`}>
                       <Link href="/settings" className={`flex items-center px-4 py-3 text-xs font-bold uppercase tracking-widest rounded-2xl transition-all ${isLightMode ? 'text-slate-700 hover:bg-slate-100' : 'text-slate-300 hover:bg-white/5'}`}>
                         <Settings size={14} className="mr-3 text-orange-500" /> Settings
                       </Link>
@@ -480,7 +488,7 @@ export default function ReleaseDetailIDE() {
                
                {/* Panoramic Hero */}
                <motion.div 
-                 initial="hidden" whileInView="show" viewport={{ once: false, amount: 0.1 }} variants={scrollReveal}
+                 initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.08 }} variants={scrollReveal}
                  drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.05}
                  whileHover={{ scale: 1.02, y: -5, rotateX: 1, rotateY: -1, zIndex: 50, boxShadow: "0 30px 60px rgba(0,0,0,0.5)" }}
                  className="w-full min-h-[250px] rounded-[3rem] border overflow-hidden relative shadow-2xl shrink-0 mb-10 border-white/10 cursor-grab active:cursor-grabbing"
@@ -492,7 +500,7 @@ export default function ReleaseDetailIDE() {
                </motion.div>
 
                {/* Header Title Block */}
-               <motion.div initial="hidden" whileInView="show" viewport={{ once: false, amount: 0.1 }} variants={scrollReveal} className="flex flex-col md:flex-row md:justify-between md:items-end mb-10 gap-6 border-b border-white/10 pb-8 px-4">
+               <motion.div initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.08 }} variants={scrollReveal} className="flex flex-col md:flex-row md:justify-between md:items-end mb-10 gap-6 border-b border-white/10 pb-8 px-4">
                  <div className="flex flex-col">
                    <h2 className={`text-4xl md:text-6xl lg:text-7xl font-black tracking-tighter uppercase break-words leading-none ${textPrimary}`}>{activeData.title}</h2>
                    <div className="flex flex-wrap items-center gap-4 mt-8">
@@ -529,7 +537,7 @@ export default function ReleaseDetailIDE() {
 
                {/* REAL CLOUD LINK ASSETS BLOCK */}
                {activeData.assets && activeData.assets.length > 0 && (
-                 <motion.div initial="hidden" whileInView="show" viewport={{ once: false, amount: 0.1 }} variants={scrollReveal} className="w-full mb-12">
+                 <motion.div initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.08 }} variants={scrollReveal} className="w-full mb-12">
                    <div className="flex items-center space-x-3 mb-6 px-4">
                      <DownloadCloud size={20} className="text-orange-500" />
                      <h3 className={`text-sm md:text-base font-black uppercase tracking-[0.2em] ${textSecondary}`}>Release Assets & Sources</h3>
@@ -540,7 +548,7 @@ export default function ReleaseDetailIDE() {
                          href={asset.url || "#"} target="_blank" rel="noopener noreferrer" key={i}
                          drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.15}
                          whileHover={{ scale: 1.03, y: -5, rotateX: 2, rotateY: -2, zIndex: 50, boxShadow: "0 20px 40px rgba(249,115,22,0.15)" }}
-                         className={`p-5 md:p-6 rounded-[2rem] border flex items-center justify-between group transition-colors cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-white/80 border-slate-200 hover:border-orange-400 backdrop-blur-xl' : 'bg-black/20 backdrop-blur-3xl border-white/10 hover:border-orange-500 hover:bg-black/40'}`}
+                         className={`p-5 md:p-6 rounded-[2rem] border flex items-center justify-between group transition-colors cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-white/80 border-slate-200 hover:border-orange-400 backdrop-blur-xl' : 'bg-black/20 backdrop-blur-md border-white/10 hover:border-orange-500 hover:bg-black/40'}`}
                        >
                          <div className="flex items-center space-x-4 overflow-hidden">
                            <div className={`p-3.5 md:p-4 rounded-2xl shrink-0 transition-colors ${isLightMode ? 'bg-slate-100 text-slate-600 group-hover:bg-orange-100 group-hover:text-orange-600' : 'bg-white/5 text-orange-400 group-hover:bg-orange-500/20 group-hover:text-orange-500'}`}>
@@ -564,8 +572,8 @@ export default function ReleaseDetailIDE() {
                )}
 
                {/* 3-Column Bento CHANGELOG */}
-               <motion.div initial="hidden" whileInView="show" viewport={{ once: false, amount: 0.1 }} variants={scrollReveal} className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
-                 <motion.div id="section-added" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: 2, zIndex: 20, boxShadow: "0 20px 40px rgba(34,197,94,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-3xl border-white/10 hover:border-green-500/50'}`}>
+               <motion.div initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.08 }} variants={scrollReveal} className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-12">
+                 <motion.div id="section-added" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: 2, zIndex: 20, boxShadow: "0 20px 40px rgba(34,197,94,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-md border-white/10 hover:border-green-500/50'}`}>
                    <div className="flex items-center space-x-3 mb-8">
                      <PlusCircle size={22} className="text-green-500" />
                      <span className="text-xs font-black uppercase tracking-widest text-slate-400">Added</span>
@@ -574,7 +582,7 @@ export default function ReleaseDetailIDE() {
                      {activeData.added.length > 0 ? activeData.added.map((item: string, i: number) => <li key={i} className={`text-sm md:text-base font-medium leading-relaxed before:content-['—'] before:mr-3 before:text-slate-600 ${textPrimary}`}>{item}</li>) : <li className="text-slate-600 italic text-sm font-mono">No data provided.</li>}
                    </ul>
                  </motion.div>
-                 <motion.div id="section-changed" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: 0, zIndex: 20, boxShadow: "0 20px 40px rgba(59,130,246,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-3xl border-white/10 hover:border-blue-500/50'}`}>
+                 <motion.div id="section-changed" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: 0, zIndex: 20, boxShadow: "0 20px 40px rgba(59,130,246,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-md border-white/10 hover:border-blue-500/50'}`}>
                    <div className="flex items-center space-x-3 mb-8">
                      <RefreshCw size={22} className="text-blue-500" />
                      <span className="text-xs font-black uppercase tracking-widest text-slate-400">Changed</span>
@@ -583,7 +591,7 @@ export default function ReleaseDetailIDE() {
                      {activeData.changed.length > 0 ? activeData.changed.map((item: string, i: number) => <li key={i} className={`text-sm md:text-base font-medium leading-relaxed before:content-['—'] before:mr-3 before:text-slate-600 ${textPrimary}`}>{item}</li>) : <li className="text-slate-600 italic text-sm font-mono">No data provided.</li>}
                    </ul>
                  </motion.div>
-                 <motion.div id="section-fixed" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: -2, zIndex: 20, boxShadow: "0 20px 40px rgba(249,115,22,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-3xl border-white/10 hover:border-orange-500/50'}`}>
+                 <motion.div id="section-fixed" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 2, rotateY: -2, zIndex: 20, boxShadow: "0 20px 40px rgba(249,115,22,0.1)" }} className={`p-8 md:p-10 border rounded-[2.5rem] transition-colors cursor-grab active:cursor-grabbing shadow-lg ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-md border-white/10 hover:border-orange-500/50'}`}>
                    <div className="flex items-center space-x-3 mb-8">
                      <Wrench size={22} className="text-orange-500" />
                      <span className="text-xs font-black uppercase tracking-widest text-slate-400">Fixed</span>
@@ -595,8 +603,8 @@ export default function ReleaseDetailIDE() {
                </motion.div>
 
                {/* 2-Column Bento SUMMARY */}
-               <motion.div initial="hidden" whileInView="show" viewport={{ once: false, amount: 0.1 }} variants={scrollReveal} className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-16">
-                 <motion.div id="section-summary" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 1, rotateY: 1, zIndex: 20, boxShadow: "0 30px 60px rgba(0,0,0,0.5)" }} className={`p-10 border rounded-[3rem] flex flex-col justify-between shadow-lg cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-3xl border-white/10'}`}>
+               <motion.div initial="hidden" whileInView="show" viewport={{ once: true, amount: 0.08 }} variants={scrollReveal} className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-16">
+                 <motion.div id="section-summary" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.1} whileHover={{ scale: 1.02, y: -5, rotateX: 1, rotateY: 1, zIndex: 20, boxShadow: "0 30px 60px rgba(0,0,0,0.5)" }} className={`p-10 border rounded-[3rem] flex flex-col justify-between shadow-lg cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-white/80 border-slate-200' : 'bg-black/20 backdrop-blur-md border-white/10'}`}>
                    <div>
                      <div className="flex items-center space-x-3 mb-8">
                        <CheckCircle size={22} className="text-blue-500" />
@@ -608,7 +616,7 @@ export default function ReleaseDetailIDE() {
                  </motion.div>
                  
                  {/* Linux Terminal View */}
-                 <motion.div id="section-terminal" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.05} whileHover={{ scale: 1.02, y: -5, rotateX: 1, rotateY: -1, zIndex: 20, boxShadow: "0 30px 60px rgba(0,0,0,0.8)" }} className={`border rounded-[3rem] flex flex-col overflow-hidden shadow-2xl cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-slate-900 border-slate-700' : 'bg-[#02050a]/90 backdrop-blur-3xl border-white/10'}`}>
+                 <motion.div id="section-terminal" drag dragConstraints={{ left: 0, right: 0, top: 0, bottom: 0 }} dragElastic={0.05} whileHover={{ scale: 1.02, y: -5, rotateX: 1, rotateY: -1, zIndex: 20, boxShadow: "0 30px 60px rgba(0,0,0,0.8)" }} className={`border rounded-[3rem] flex flex-col overflow-hidden shadow-2xl cursor-grab active:cursor-grabbing ${isLightMode ? 'bg-slate-900 border-slate-700' : 'bg-[#02050a]/90 backdrop-blur-md border-white/10'}`}>
                    <div className="h-16 bg-black/60 border-b border-orange-500/20 flex items-center px-8 justify-between relative shrink-0">
                      <div className="flex items-center space-x-2.5 relative z-10">
                         <div className="w-3.5 h-3.5 rounded-full bg-red-500/80 hover:bg-red-500" />

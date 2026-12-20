@@ -8,8 +8,7 @@ import {
   AlertTriangle, Lock, RefreshCw, Sparkles as SparklesIcon
 } from 'lucide-react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, Sparkles, MeshTransmissionMaterial, Torus, Sphere, OrbitControls, Icosahedron } from '@react-three/drei';
-import { EffectComposer, Bloom } from '@react-three/postprocessing';
+import { Float, Sparkles, Torus, Sphere, OrbitControls, Icosahedron } from '@react-three/drei';
 import * as THREE from 'three';
 import Link from 'next/link';
 
@@ -20,6 +19,7 @@ import CustomCursor from '@/components/CustomCursor';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
 // 1. OPERATOR PUBLIC CONTACT COORDINATES
@@ -59,7 +59,7 @@ function QuantumSignalRelay({ isLight }: { isLight: boolean }) {
       <Float speed={2} rotationIntensity={1} floatIntensity={1} position={[0, 0, -4]}>
         <group ref={relayRef}>
           <Icosahedron args={[1.5, 1]}>
-            <MeshTransmissionMaterial backside samples={2} resolution={256} thickness={0.5} roughness={0.1} color={isLight ? "#3b82f6" : "#00f0ff"} distortionScale={0} temporalDistortion={0} />
+            <meshPhysicalMaterial color={isLight ? "#3b82f6" : "#00f0ff"} metalness={0.25} roughness={0.12} transparent opacity={0.48} clearcoat={1} emissive={isLight ? "#2563eb" : "#00f0ff"} emissiveIntensity={0.4} />
           </Icosahedron>
           <Torus args={[2.8, 0.02, 16, 100]} rotation={[Math.PI / 2, 0, 0]}>
             <meshBasicMaterial color={isLight ? "#2563eb" : "#22d3ee"} />
@@ -103,7 +103,6 @@ export default function ContactPage() {
   const [isLoadingAuth, setIsLoadingAuth] = useState(true);
 
   // Profile Header States
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
   const [isProfileHovered, setIsProfileHovered] = useState(false);
 
   // Form State
@@ -146,61 +145,19 @@ export default function ContactPage() {
             email: user.email,
           }));
         } else {
-          // Token invalid or expired for normal user
-          const storedRole = localStorage.getItem('userRole');
-          if (storedRole === 'admin') {
-            const fallbackAdmin: UserProfile = {
-              username: 'root_master',
-              fullName: 'Master Administrator',
-              email: 'nimnakgls980@gmail.com',
-              role: 'admin',
-            };
-            setCurrentUser(fallbackAdmin);
-            setIsAuthenticated(true);
-            setFormData(prev => ({
-              ...prev,
-              name: fallbackAdmin.fullName || 'Master Administrator',
-              email: fallbackAdmin.email,
-            }));
-          } else {
-            setIsAuthenticated(false);
-            setCurrentUser(null);
-          }
-        }
-      } catch (err) {
-        const storedRole = localStorage.getItem('userRole');
-        if (storedRole === 'admin') {
-          setIsAuthenticated(true);
-          setCurrentUser({
-            username: 'root_master',
-            fullName: 'Master Administrator',
-            email: 'nimnakgls980@gmail.com',
-            role: 'admin',
-          });
-        } else {
+          // Token rejected by server — treat strictly as guest
           setIsAuthenticated(false);
           setCurrentUser(null);
         }
+      } catch (err) {
+        setIsAuthenticated(false);
+        setCurrentUser(null);
       } finally {
         setIsLoadingAuth(false);
       }
     };
 
     hydrateIdentity();
-  }, []);
-
-  // Clock Logic
-  useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({
-        time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
-      });
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
   }, []);
 
   const handleLogout = async () => {
@@ -318,9 +275,7 @@ export default function ContactPage() {
           {isAuthenticated && currentUser ? (
             <div className="relative" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
               <div className={`flex items-center space-x-3 sm:space-x-4 px-4 sm:px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassPanel}`}>
-                <span className={`${techPurple} font-mono text-xs tracking-widest hidden sm:block transition-colors duration-500`}>
-                  {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-                </span>
+                <LiveClock className={`${techPurple} text-xs tracking-widest hidden sm:block transition-colors duration-500`} separatorClassName={textSecondary} />
                 <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`} />
                 <div className="flex items-center space-x-2.5 group">
                   <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#a855f7] to-[#00f0ff] p-[1.5px] transition-all duration-500">
@@ -393,16 +348,13 @@ export default function ContactPage() {
         </div>
       </div>
 
-      {/* 3D CANVAS */}
+      {/* 3D CANVAS (60FPS COMPOSITOR — ZERO TYPING LAG) */}
       <div className="fixed inset-0 z-0 pointer-events-none">
-        <Canvas camera={{ position: [0, 0, 12], fov: 45 }} dpr={[1, 1.5]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
-          <ambientLight intensity={isLightMode ? 0.8 : 0.2} />
-          <directionalLight position={[5, 5, 5]} intensity={isLightMode ? 2 : 5} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
-          <Sparkles count={100} scale={20} size={1.5} speed={0.4} opacity={isLightMode ? 0.4 : 0.6} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
+        <Canvas camera={{ position: [0, 0, 12], fov: 45 }} dpr={[1, 1.25]} gl={{ powerPreference: "high-performance", antialias: false, stencil: false }}>
+          <ambientLight intensity={isLightMode ? 0.8 : 0.35} />
+          <directionalLight position={[5, 5, 5]} intensity={isLightMode ? 2 : 4} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
+          <Sparkles count={70} scale={20} size={1.5} speed={0.35} opacity={isLightMode ? 0.4 : 0.6} color={isLightMode ? "#3b82f6" : "#00f0ff"} />
           <QuantumSignalRelay isLight={isLightMode} />
-          <EffectComposer>
-            <Bloom luminanceThreshold={isLightMode ? 0.8 : 0.2} mipmapBlur intensity={isLightMode ? 1.0 : 2.5} radius={0.8} />
-          </EffectComposer>
         </Canvas>
       </div>
 
@@ -514,7 +466,7 @@ export default function ContactPage() {
             initial="hidden" 
             animate="show" 
             onSubmit={handleFormSubmit}
-            className={`relative p-6 sm:p-8 rounded-3xl backdrop-blur-3xl border flex flex-col justify-between ${glassPanel}`}
+            className={`relative p-6 sm:p-8 rounded-3xl backdrop-blur-md border flex flex-col justify-between ${glassPanel}`}
           >
             {/* Terminal Top Bar */}
             <div className={`absolute top-0 left-0 right-0 h-10 border-b flex items-center justify-between px-4 ${isLightMode ? 'border-slate-300 bg-white/40' : 'border-cyan-500/20 bg-cyan-950/20'} rounded-t-3xl`}>

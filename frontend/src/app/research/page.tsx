@@ -1,25 +1,25 @@
 "use client";
 
-import { API_URL, handleSafeAdminLogout } from '@/lib/api';
+import { API_URL, getToken, handleSafeAdminLogout } from '@/lib/api';
 import { fetchGraphQL } from '@/lib/protocols';
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link'; 
 import { useRouter } from 'next/navigation';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { Float, MeshReflectorMaterial, Text, OrbitControls, Sparkles, RoundedBox } from '@react-three/drei';
-import * as THREE from 'three';
+import { Canvas } from '@react-three/fiber';
+import { Float, Text, OrbitControls, Sparkles, RoundedBox } from '@react-three/drei';
 import { 
   Search, BrainCircuit, Shield, Database, ArrowRight, 
-  SlidersHorizontal, Library, User, LayoutTemplate, LogOut, Settings, Hexagon, ArrowUpRight, Clock, FileText,
-  ArrowUpDown, X, Code2, Cpu, Monitor
+  Library, User, LayoutTemplate, LogOut, Settings, ArrowUpRight, Clock, FileText,
+  ArrowUpDown, X, Code2, Cpu, Monitor, Loader2
 } from 'lucide-react';
 
 import CustomCursor from '@/components/CustomCursor';
-import BottomNav from '@/components/BottomNav';
+import BottomNav, { type UserRole } from '@/components/BottomNav';
 import ThemeToggle from '@/components/ThemeToggle';
 import { useTheme } from '@/context/ThemeContext';
 import Footer from '@/components/Footer';
+import LiveClock from '@/components/LiveClock';
 
 // ==========================================
 // FALLBACK DUMMY DATA
@@ -107,8 +107,8 @@ function SpatialUpcomingCarousel({ isLight, topics }: { isLight: boolean, topics
       {topics.map((topic, i) => (
         <Float key={i} speed={1.5} floatIntensity={0.4} rotationIntensity={0.2}>
           <group position={[Math.sin(topic.angle) * 3.5, 0, Math.cos(topic.angle) * 3.5]} rotation={[0, topic.angle, 0]}>
-            <RoundedBox args={[3, 4, 0.05]} radius={0.1} smoothness={3}>
-              <meshPhysicalMaterial color={isLight ? "#ffffff" : "#000510"} metalness={isLight ? 0.1 : 0.9} roughness={0.2} transmission={0.7} thickness={0.3} emissive="#00f0ff" emissiveIntensity={isLight ? 0.08 : 0.05} />
+            <RoundedBox args={[3, 4, 0.05]} radius={0.1} smoothness={2}>
+              <meshStandardMaterial color={isLight ? "#ffffff" : "#030b1a"} metalness={isLight ? 0.15 : 0.85} roughness={0.18} transparent opacity={isLight ? 0.9 : 0.82} emissive="#00f0ff" emissiveIntensity={isLight ? 0.08 : 0.1} />
             </RoundedBox>
             <RoundedBox args={[3.02, 4.02, 0.02]} radius={0.1} smoothness={3}>
               <meshBasicMaterial color="#00ff66" wireframe opacity={isLight ? 0.8 : 0.5} transparent />
@@ -138,7 +138,10 @@ export default function MasterResearchVault() {
   const [searchQuery, setSearchQuery] = useState("");
   const [searchFocused, setSearchFocused] = useState(false);
   const [isProfileHovered, setIsProfileHovered] = useState(false);
-  const [timeState, setTimeState] = useState({ time: "", date: "" });
+  const [isAuthVerified, setIsAuthVerified] = useState(false);
+  const [viewerRole, setViewerRole] = useState<UserRole>('user');
+  const [isCanvasVisible, setIsCanvasVisible] = useState(false);
+  const canvasSectionRef = useRef<HTMLDivElement>(null);
   
   const [activeRecent, setActiveRecent] = useState<any>(null);
   const [isHoveringRecent, setIsHoveringRecent] = useState(false);
@@ -154,13 +157,13 @@ export default function MasterResearchVault() {
   const [allResources, setAllResources] = useState<any[]>([]);
 
   // ==========================================
-  // FETCH IDENTITY & RULE-BASED DATA MAPPING
+  // FETCH IDENTITY & RULE-BASED DATA MAPPING (STRICT AUTH GATE)
   // ==========================================
   useEffect(() => {
     const hydrateMatrix = async () => {
-      const token = localStorage.getItem('matrix_token');
+      const token = getToken();
       if (!token) {
-        router.push('/auth');
+        router.replace('/auth?redirect=/research&reason=auth_required');
         return;
       }
 
@@ -171,8 +174,10 @@ export default function MasterResearchVault() {
         if (authRes.ok) {
           const { data } = await authRes.json();
           setUserData(data);
+          setViewerRole(data?.role === 'admin' ? 'admin' : 'user');
+          setIsAuthVerified(true);
         } else {
-          router.push('/auth');
+          router.replace('/auth?redirect=/research&reason=auth_required');
           return;
         }
 
@@ -389,19 +394,17 @@ export default function MasterResearchVault() {
     return recentResearch.slice(0, 5);
   }, [recentResearch]);
 
-  // Live Clock
+  // Pause 3D WebGL Canvas when scrolled off-screen
   useEffect(() => {
-    const updateClock = () => {
-      const now = new Date();
-      setTimeState({
-        time: now.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' }),
-        date: now.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })
-      });
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const el = canvasSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsCanvasVisible(entry.isIntersecting),
+      { rootMargin: '150px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isAuthVerified]);
 
   // Smooth Auto-Accordion Logic
   useEffect(() => {
@@ -439,6 +442,14 @@ export default function MasterResearchVault() {
   const glassBg = isLightMode ? "bg-white/95 border-slate-200 shadow-xl" : "bg-[#010308]/80 border-[#00f0ff]/10 shadow-2xl";
   const cardBg = isLightMode ? "bg-white/95 border-slate-200 shadow-md text-slate-800" : "bg-black/20 border-white/5";
 
+  if (!isAuthVerified) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center font-mono uppercase tracking-widest ${isLightMode ? 'bg-slate-50 text-slate-800' : 'bg-[#010205] text-[#00ff66]'}`}>
+        <Loader2 className="animate-spin mr-3" size={22} /> Verifying Operator Clearance...
+      </div>
+    );
+  }
+
   return (
     <main className={`relative min-h-screen font-sans cursor-none overflow-x-hidden selection:bg-[#00ff66]/30 flex flex-col transition-colors duration-1000 ${isLightMode ? 'bg-[#f8fafc]' : 'bg-[#010205]'}`}>
       <CustomCursor />
@@ -470,9 +481,7 @@ export default function MasterResearchVault() {
         {/* User Pill & Telemetry Time */}
         <div className="relative pointer-events-auto" onMouseEnter={() => setIsProfileHovered(true)} onMouseLeave={() => setIsProfileHovered(false)}>
           <div className={`flex items-center space-x-4 px-6 py-2.5 rounded-full backdrop-blur-xl cursor-pointer transition-colors duration-700 ${glassBg}`}>
-            <span className="text-[#00ff66] font-mono tabular-nums text-xs tracking-widest hidden sm:block">
-              {timeState.date} <span className={textSecondary}>|</span> {timeState.time}
-            </span>
+            <LiveClock className="text-[#00ff66] text-xs tracking-widest hidden sm:block" separatorClassName={textSecondary} />
             <div className={`w-px h-4 hidden sm:block ${isLightMode ? 'bg-slate-300' : 'bg-slate-800'}`}></div>
             <div className="flex items-center space-x-3 group">
               <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#00ff66] to-[#00f0ff] p-[1.5px] shrink-0 overflow-hidden">
@@ -520,9 +529,8 @@ export default function MasterResearchVault() {
             
             {/* Search Input Bar */}
             <div className="w-full max-w-3xl flex justify-center">
-              <motion.div 
-                layout initial={{ width: "90%" }} animate={{ width: searchFocused ? "100%" : "90%" }} transition={ultraSmoothSpring}
-                className={`relative flex items-center backdrop-blur-xl rounded-full overflow-hidden transition-all duration-500 ${glassBg} ${searchFocused ? 'ring-2 ring-[#00ff66] shadow-[0_0_40px_rgba(0,255,102,0.2)]' : 'hover:border-[#00f0ff]/40'}`}
+              <div
+                className={`relative flex items-center backdrop-blur-md rounded-full overflow-hidden transition-all duration-300 w-full ${searchFocused ? 'scale-[1.02] ring-2 ring-[#00ff66] shadow-[0_0_40px_rgba(0,255,102,0.2)]' : 'scale-100 hover:border-[#00f0ff]/40'} ${glassBg}`}
               >
                 <div className={`p-4 pl-6 ${searchFocused ? 'text-[#00ff66]' : 'text-[#00f0ff]'}`}><Search size={20} /></div>
                 <input 
@@ -537,7 +545,7 @@ export default function MasterResearchVault() {
                     <X size={16} />
                   </button>
                 )}
-              </motion.div>
+              </div>
             </div>
 
             {/* Subtext info */}
@@ -626,8 +634,8 @@ export default function MasterResearchVault() {
               </div>
             </div>
             
-            <div className={`w-full h-[550px] rounded-[3rem] border overflow-hidden relative ${isLightMode ? 'bg-slate-100 border-slate-200 shadow-inner' : 'bg-[#010308] border-[#00f0ff]/20 shadow-[0_0_50px_rgba(0,240,255,0.05)]'} cursor-grab active:cursor-grabbing`}>
-              <Canvas camera={{ position: [0, 1.5, 7], fov: 60 }} dpr={[1, 1.5]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
+            <div ref={canvasSectionRef} className={`w-full h-[550px] rounded-[3rem] border overflow-hidden relative ${isLightMode ? 'bg-slate-100 border-slate-200 shadow-inner' : 'bg-[#010308] border-[#00f0ff]/20 shadow-[0_0_50px_rgba(0,240,255,0.05)]'} cursor-grab active:cursor-grabbing`}>
+              <Canvas frameloop={isCanvasVisible ? 'always' : 'demand'} camera={{ position: [0, 1.5, 7], fov: 60 }} dpr={[1, 1.25]} gl={{ powerPreference: 'high-performance', antialias: false, stencil: false }}>
                 <OrbitControls enableZoom={false} enablePan={false} autoRotate={true} autoRotateSpeed={0.8} maxPolarAngle={Math.PI / 2 + 0.1} minPolarAngle={Math.PI / 3} />
                 <SpatialUpcomingCarousel isLight={isLightMode} topics={upcomingTopics} />
               </Canvas>
@@ -758,20 +766,14 @@ export default function MasterResearchVault() {
               })}
             </div>
 
-            {/* DIRECTORY ITEMS LIST WITH SMOOTH ANIMATEPRESENCE (NO OPACITY 0 FREEZE) */}
+            {/* DIRECTORY ITEMS LIST */}
             <div className="flex flex-col space-y-4 min-h-[200px]">
-              <AnimatePresence mode="popLayout" initial={false}>
                 {filteredResources.length > 0 ? (
                   filteredResources.map((res) => (
-                    <motion.div 
+                    <div 
                       key={res.id}
-                      layout
-                      initial={{ opacity: 0, y: 15 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.15 } }}
-                      transition={{ duration: 0.25, ease: "easeOut" }}
                       onClick={() => router.push(`/research/${res.id}`)} 
-                      className={`group relative w-full h-28 rounded-2xl overflow-hidden border transition-colors duration-500 cursor-pointer ${cardBg} hover:border-[#00ff66]/50`}
+                      className={`group relative w-full h-28 rounded-2xl overflow-hidden border transition-colors duration-300 cursor-pointer ${cardBg} hover:border-[#00ff66]/50`}
                     >
                       <div className="absolute inset-0 flex items-center justify-between px-6 lg:px-10 transition-transform duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:-translate-x-full">
                         <div className="flex flex-col justify-center max-w-[70%]">
@@ -798,13 +800,10 @@ export default function MasterResearchVault() {
                           <ArrowUpRight size={16} />
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   ))
                 ) : (
-                  <motion.div 
-                    initial={{ opacity: 0 }} 
-                    animate={{ opacity: 1 }} 
-                    exit={{ opacity: 0 }}
+                  <div 
                     className={`w-full py-16 flex flex-col items-center justify-center rounded-3xl border border-dashed gap-3 ${isLightMode ? 'border-slate-300 bg-slate-50' : 'border-slate-800 bg-black/20'}`}
                   >
                     <p className={`font-mono text-sm tracking-widest uppercase ${textSecondary}`}>NO RESOURCES MATCH YOUR QUERY IN THIS CATEGORY.</p>
@@ -814,16 +813,15 @@ export default function MasterResearchVault() {
                     >
                       Reset All Filters
                     </button>
-                  </motion.div>
+                  </div>
                 )}
-              </AnimatePresence>
             </div>
           </section>
 
         </div>
-        <Footer isLight={isLightMode} currentRole="user" />
+        <Footer isLight={isLightMode} currentRole={viewerRole} />
       </div>
-      <BottomNav currentRole="user" />
+      <BottomNav currentRole={viewerRole} />
     </main>
   );
 }
