@@ -244,8 +244,6 @@ router.post('/:service/:method', async (req: Request, res: Response) => {
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const token = authHeader.slice(7).trim().replace(/"/g, '');
-      const jwt = require('jsonwebtoken');
-      const { getJwtSecret } = require('../config/env');
       try {
         const decoded = jwt.verify(token, getJwtSecret()) as any;
         if (decoded.role === 'admin') {
@@ -347,9 +345,15 @@ router.post('/:service/:method', async (req: Request, res: Response) => {
 
     // RadarService Methods
     if (service === 'RadarService') {
+      const targetIp = String(payload?.ip || '').trim();
+      if (!targetIp) {
+        res.setHeader('grpc-status', '3'); // INVALID_ARGUMENT
+        res.setHeader('grpc-message', 'IP address parameter is required.');
+        return res.status(400).json({ code: 3, message: 'gRPC Invalid Argument: ip is required.' });
+      }
       if (method === 'QuarantineIp') {
-        const { ip, notes } = payload;
-        const record = securityManager.setIpStatus(ip, 'blacklisted', notes || 'Quarantined via gRPC RPC', actor);
+        const { notes } = payload;
+        const record = securityManager.setIpStatus(targetIp, 'blacklisted', notes || 'Quarantined via gRPC RPC', actor);
         res.setHeader('grpc-status', '0');
         res.setHeader('grpc-message', 'OK');
         return res.status(200).json({
@@ -361,8 +365,8 @@ router.post('/:service/:method', async (req: Request, res: Response) => {
       }
 
       if (method === 'WhitelistIp') {
-        const { ip, notes } = payload;
-        const record = securityManager.setIpStatus(ip, 'whitelisted', notes || 'Whitelisted via gRPC RPC', actor);
+        const { notes } = payload;
+        const record = securityManager.setIpStatus(targetIp, 'whitelisted', notes || 'Whitelisted via gRPC RPC', actor);
         res.setHeader('grpc-status', '0');
         res.setHeader('grpc-message', 'OK');
         return res.status(200).json({
@@ -374,8 +378,7 @@ router.post('/:service/:method', async (req: Request, res: Response) => {
       }
 
       if (method === 'ResetIp') {
-        const { ip } = payload;
-        const record = securityManager.setIpStatus(ip, 'allowed', 'Reset via gRPC', actor);
+        const record = securityManager.setIpStatus(targetIp, 'allowed', 'Reset via gRPC', actor);
         res.setHeader('grpc-status', '0');
         res.setHeader('grpc-message', 'OK');
         return res.status(200).json({

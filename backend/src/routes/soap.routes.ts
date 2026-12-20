@@ -149,8 +149,14 @@ const WSDL_XML = `<?xml version="1.0" encoding="UTF-8"?>
 // Return WSDL schema on GET ?wsdl
 router.get('/', (req: Request, res: Response) => {
   if (req.query.wsdl !== undefined || req.url.includes('wsdl')) {
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = req.get('host') || 'csx-backend.onrender.com';
+    const dynamicWsdl = WSDL_XML.replace(
+      'http://localhost:5000/api/soap/security',
+      `${proto}://${host}/api/soap/security`
+    );
     res.setHeader('Content-Type', 'text/xml');
-    return res.status(200).send(WSDL_XML);
+    return res.status(200).send(dynamicWsdl);
   }
   res.setHeader('Content-Type', 'text/xml');
   res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?><serviceInfo>Matrix SOAP 1.2 Enterprise Endpoint Active. Append ?wsdl for definition.</serviceInfo>`);
@@ -205,13 +211,42 @@ router.post('/', async (req: Request, res: Response) => {
 </soapenv:Envelope>`);
   }
 
-  // 2. OPERATION: ExecuteSystemLockdown
+  // Helper to verify Master Admin clearance for privileged SOAP directives
+  const verifySoapAdmin = (): { ok: boolean; actor: string } => {
+    const authHeader = req.headers.authorization;
+    const headerToken = authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim().replace(/"/g, '') : '';
+    const bodyToken = extractTag('masterToken').replace(/^Bearer\s+/i, '').trim();
+    const candidate = headerToken || bodyToken;
+    if (!candidate) return { ok: false, actor: '' };
+    try {
+      const decoded = jwt.verify(candidate, getJwtSecret()) as any;
+      if (decoded && decoded.role === 'admin') {
+        return { ok: true, actor: decoded.username || decoded.email || 'SOAP Admin' };
+      }
+    } catch {}
+    return { ok: false, actor: '' };
+  };
+
+  const soapAuthFault = (opName: string) =>
+    res.status(403).send(`<?xml version="1.0" encoding="UTF-8"?>
+<soapenv:Envelope xmlns:soapenv="http://www.w3.org/2003/05/soap-envelope">
+  <soapenv:Body>
+    <soapenv:Fault>
+      <soapenv:Code><soapenv:Value>soapenv:Sender</soapenv:Value></soapenv:Code>
+      <soapenv:Reason><soapenv:Text xml:lang="en">PERMISSION_DENIED: Master Admin JWT clearance required for ${opName}.</soapenv:Text></soapenv:Reason>
+    </soapenv:Fault>
+  </soapenv:Body>
+</soapenv:Envelope>`);
+
+  // 2. OPERATION: ExecuteSystemLockdown (ADMIN ONLY)
   if (xmlBody.includes('ExecuteSystemLockdown')) {
+    const auth = verifySoapAdmin();
+    if (!auth.ok) return soapAuthFault('ExecuteSystemLockdown');
+
     const enabledStr = extractTag('enabled').toLowerCase();
     const enabled = enabledStr === 'true' || enabledStr === '1';
-    const reason = extractTag('reason') || 'SOAP Enterprise Contract Directive';
 
-    const active = securityManager.setLockdown(enabled, 'SOAP Master Gateway');
+    const active = securityManager.setLockdown(enabled, `SOAP (${auth.actor})`);
     const checksum = crypto.createHash('sha256').update(`LOCKDOWN-${active}-${now}`).digest('hex');
 
     return res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>
@@ -231,13 +266,15 @@ router.post('/', async (req: Request, res: Response) => {
 </soapenv:Envelope>`);
   }
 
-  // 3. OPERATION: HoldDatabaseConnection
+  // 3. OPERATION: HoldDatabaseConnection (ADMIN ONLY)
   if (xmlBody.includes('HoldDatabaseConnection')) {
+    const auth = verifySoapAdmin();
+    if (!auth.ok) return soapAuthFault('HoldDatabaseConnection');
+
     const heldStr = extractTag('held').toLowerCase();
     const held = heldStr === 'true' || heldStr === '1';
-    const reason = extractTag('reason') || 'SOAP Database Isolation Directive';
 
-    const active = securityManager.setDbConnectionHeld(held, 'SOAP Master Gateway');
+    const active = securityManager.setDbConnectionHeld(held, `SOAP (${auth.actor})`);
 
     return res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>
 <soapenv:Envelope xmlns:soapenv="http://www.w3.org/2003/05/soap-envelope" xmlns:sec="http://csx.matrix.io/security/v1">

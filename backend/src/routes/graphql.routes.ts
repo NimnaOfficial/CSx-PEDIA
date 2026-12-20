@@ -363,7 +363,10 @@ const rootResolvers = {
     };
   },
 
-  visitorIps: (args: { status?: string; search?: string }) => {
+  visitorIps: (args: { status?: string; search?: string }, context: any) => {
+    if (context?.user?.role !== 'admin') {
+      throw new Error('ACCESS_DENIED: Master Admin clearance required to inspect visitor IP telemetry.');
+    }
     let list = securityManager.getVisitorIps();
     if (args.status && args.status !== 'all') {
       list = list.filter(x => x.status === args.status);
@@ -375,7 +378,10 @@ const rootResolvers = {
     return list;
   },
 
-  incidentLogs: (args: { limit?: number }) => {
+  incidentLogs: (args: { limit?: number }, context: any) => {
+    if (context?.user?.role !== 'admin') {
+      throw new Error('ACCESS_DENIED: Master Admin clearance required to inspect incident logs.');
+    }
     const logs = securityManager.getIncidentLogs();
     return args.limit ? logs.slice(0, args.limit) : logs;
   },
@@ -436,12 +442,39 @@ const rootResolvers = {
     securityManager.setEmergencyBanner({ enabled: args.enabled, message: args.message, level: args.level }, actor);
     return rootResolvers.securityStatus();
   },
+
+  saveArticle: async (args: { articleId: string }, context: any) => {
+    if (!context?.user?.id) throw new Error('AUTH_REQUIRED: Login required to save articles.');
+    if (securityManager.getState().dbConnectionHeld) return false;
+    await prisma.user.update({
+      where: { id: context.user.id },
+      data: { savedPosts: { connect: { id: args.articleId } } },
+    });
+    return true;
+  },
+
+  unsaveArticle: async (args: { articleId: string }, context: any) => {
+    if (!context?.user?.id) throw new Error('AUTH_REQUIRED: Login required to unsave articles.');
+    if (securityManager.getState().dbConnectionHeld) return false;
+    await prisma.user.update({
+      where: { id: context.user.id },
+      data: { savedPosts: { disconnect: { id: args.articleId } } },
+    });
+    return true;
+  },
 };
 
 // Mount GraphQL Controller
 router.use('/', optionalAuth, async (req: Request, res: Response) => {
   const query = req.body?.query || req.query?.query;
-  const variables = req.body?.variables || (req.query?.variables ? JSON.parse(String(req.query.variables)) : undefined);
+  let variables = req.body?.variables;
+  if (!variables && req.query?.variables) {
+    try {
+      variables = JSON.parse(String(req.query.variables));
+    } catch {
+      return res.status(400).json({ errors: [{ message: 'Invalid JSON in GraphQL variables query parameter.' }] });
+    }
+  }
   const operationName = req.body?.operationName || req.query?.operationName;
 
   if (!query) {
